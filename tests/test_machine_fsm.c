@@ -59,6 +59,10 @@ static const row_t rows[] = {
     { "abortar ensaio",       ST_TEST,        CMD_ABORT, s_none,         ST_RETURN,      ACT_STOP_PULSES | ACT_START_RETURN, RES_ACCEPTED },
     { "retornar",             ST_DONE,        CMD_RETURN, s_none,        ST_RETURN,      ACT_START_RETURN, RES_ACCEPTED },
     { "retorno chegou",       ST_RETURN,      CMD_NONE,  s_at_rest,      ST_READY,       ACT_OPEN_GRIPS, RES_ACCEPTED },
+    /* Decisão do usuário (15/10/2026): abortar durante o retorno PARA o retorno e vai a PRONTO,
+     * sem acionar a válvula: as garras ficam como estão. */
+    { "abortar retornando",   ST_RETURN,      CMD_ABORT, s_none,         ST_READY,       ACT_STOP_PULSES, RES_ACCEPTED },
+    { "abortar tem prioridade sobre chegada ao repouso", ST_RETURN, CMD_ABORT, s_at_rest, ST_READY, ACT_STOP_PULSES, RES_ACCEPTED },
     { "reconhecer falha",     ST_FAULT,       CMD_ACK,   s_cleared,      ST_NOT_REF,     ACT_NONE, RES_ACCEPTED },
     { "reconhecer sem causa removida", ST_FAULT, CMD_ACK, s_none,        ST_FAULT,       ACT_NONE, RES_REJECTED_STATE },
     { "falha recusa referenciar", ST_FAULT,   CMD_REF,   s_cleared,      ST_FAULT,       ACT_NONE, RES_REJECTED_STATE },
@@ -149,6 +153,42 @@ static void test_fault_is_sticky(void)
     }
 }
 
+/* Abortar é aceito em todos os estados; muda o estado só em REFERENCIANDO, FIXANDO, ENSAIO e RETORNO */
+static void test_abort_effects(void)
+{
+    static const struct { machine_state_t to; uint32_t actions; } want[ST_COUNT] = {
+        [ST_INIT]        = { ST_INIT,    ACT_NONE },
+        [ST_NOT_REF]     = { ST_NOT_REF, ACT_NONE },
+        [ST_REFERENCING] = { ST_NOT_REF, ACT_STOP_PULSES },
+        [ST_READY]       = { ST_READY,   ACT_NONE },
+        [ST_CLAMPING]    = { ST_READY,   ACT_OPEN_GRIPS },
+        [ST_TEST]        = { ST_RETURN,  ACT_STOP_PULSES | ACT_START_RETURN },
+        [ST_DONE]        = { ST_DONE,    ACT_NONE },
+        [ST_RETURN]      = { ST_READY,   ACT_STOP_PULSES },
+        [ST_FAULT]       = { ST_FAULT,   ACT_NONE },
+    };
+    for (int s = ST_INIT; s < ST_COUNT; s++) {
+        machine_inputs_t in = base();
+        in.cmd = CMD_ABORT;
+        const machine_out_t o = machine_step((machine_state_t)s, &in);
+        CHECK_EQ(o.result, RES_ACCEPTED);
+        CHECK_EQ(o.state, want[s].to);
+        CHECK_EQ(o.actions, want[s].actions);
+    }
+}
+
+/* Abortar o retorno não inicia outro movimento nem mexe na válvula */
+static void test_abort_return_is_a_pure_stop(void)
+{
+    machine_inputs_t in = base();
+    in.cmd = CMD_ABORT;
+    in.at_rest_pos = true;
+    const machine_out_t o = machine_step(ST_RETURN, &in);
+    CHECK(o.actions & ACT_STOP_PULSES);
+    CHECK(!(o.actions & (ACT_OPEN_GRIPS | ACT_CLOSE_GRIPS | ACT_START_RETURN | ACT_START_TEST
+                         | ACT_START_REF)));
+}
+
 int main(void)
 {
     RUN(test_table);
@@ -156,5 +196,7 @@ int main(void)
     RUN(test_fault_beats_commands);
     RUN(test_jog);
     RUN(test_fault_is_sticky);
+    RUN(test_abort_effects);
+    RUN(test_abort_return_is_a_pure_stop);
     MU_DONE();
 }

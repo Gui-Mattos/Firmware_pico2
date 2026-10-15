@@ -36,6 +36,9 @@ machine_out_t machine_step(machine_state_t s, const machine_inputs_t *in)
         case ST_REFERENCING: return out(ST_NOT_REF, ACT_STOP_PULSES, RES_ACCEPTED);
         case ST_CLAMPING:    return out(ST_READY, ACT_OPEN_GRIPS, RES_ACCEPTED);
         case ST_TEST:        return out(ST_RETURN, ACT_STOP_PULSES | ACT_START_RETURN, RES_ACCEPTED);
+        /* Decisão do usuário (15/10/2026): abortar o retorno só PARA o motor e vai a PRONTO.
+         * Não aciona a válvula: as garras ficam como estão (diferente da chegada normal ao repouso). */
+        case ST_RETURN:      return out(ST_READY, ACT_STOP_PULSES, RES_ACCEPTED);
         default:             return out(s, ACT_NONE, RES_ACCEPTED);
         }
     }
