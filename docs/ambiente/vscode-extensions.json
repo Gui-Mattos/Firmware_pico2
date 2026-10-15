@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "raspberry-pi.raspberry-pi-pico",
+    "ms-vscode.cmake-tools",
+    "anthropic.claude-code",
+    "ms-vscode.cpptools"
+  ]
+}

@@ -1,0 +1,22 @@
+# Testes de PC (host): compilam os MESMOS arquivos de src/services e src/app do firmware.
+cmake_minimum_required(VERSION 3.13)
+project(tracao_fw_tests C)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+option(TRACAO_SANITIZE "ASan/UBSan (Linux/macOS)" OFF)
+if(TRACAO_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../src/services services)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../src/app app)
+
+enable_testing()
+foreach(t crc16 motion_profile test_end machine_fsm)
+    add_executable(test_${t} test_${t}.c)
+    target_link_libraries(test_${t} PRIVATE fw_app fw_services)
+    target_compile_options(test_${t} PRIVATE -Wall -Wextra)
+    add_test(NAME ${t} COMMAND test_${t})
+endforeach()

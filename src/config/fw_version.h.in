@@ -1,0 +1,7 @@
+#ifndef FW_VERSION_H
+#define FW_VERSION_H
+/* Gerado por cmake/version.cmake a partir de "git describe". Não editar. */
+#define FW_VERSION_STRING "@FW_VERSION@"
+#define FW_VERSION_MAJOR @FW_VERSION_MAJOR@
+#define FW_VERSION_MINOR @FW_VERSION_MINOR@
+#endif
