@@ -1,6 +1,7 @@
 #include "hal_log.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include "pico/stdio.h"
 #include "pico/stdlib.h"
 #include "pico/stdio_usb.h"
 
@@ -27,4 +28,10 @@ void hal_log(const char *fmt, ...)
     va_start(ap, fmt);
     vprintf(fmt, ap);
     va_end(ap);
+}
+
+int hal_log_getchar(void)
+{
+    const int c = getchar_timeout_us(0);
+    return (c == PICO_ERROR_TIMEOUT) ? -1 : c;
 }

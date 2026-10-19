@@ -14,7 +14,7 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../src/services services)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../src/app app)
 
 enable_testing()
-foreach(t crc16 motion_profile test_end machine_fsm)
+foreach(t crc16 crc32 motion_profile test_end machine_fsm load_cell cal_store cal_cli)
     add_executable(test_${t} test_${t}.c)
     target_link_libraries(test_${t} PRIVATE fw_app fw_services)
     target_compile_options(test_${t} PRIVATE -Wall -Wextra)

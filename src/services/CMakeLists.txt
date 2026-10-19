@@ -1,10 +1,14 @@
 # Serviços: C puro, sem Pico SDK. Compilados igualmente no firmware e nos testes de PC.
 add_library(fw_services STATIC
     crc16.c
+    crc32.c
+    load_cell.c
+    cal_store.c
     motion_profile.c
     test_end.c
 )
 target_include_directories(fw_services PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../hal
     ${CMAKE_CURRENT_SOURCE_DIR}/../config)
 target_compile_options(fw_services PRIVATE -Wall -Wextra -Wconversion -Wdouble-promotion -Werror)

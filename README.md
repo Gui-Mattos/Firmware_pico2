@@ -3,13 +3,13 @@
 Firmware do nó de tempo real (Raspberry Pi Pico 2 / RP2350) do sistema embarcado para ensaios de tração em papel e cartão
 (ABNT NBR NM ISO 1924-2). TCC, Poli-USP. Plano completo: `Notes/Firmware/Firmware_plano-arquitetura_v0.4.md` no vault de documentação.
 
-Estado: **v0.1, esqueleto**. Compila e passa nos testes de PC. Nada foi testado no hardware.
+Estado: **v0.2.0**: leitura da célula de carga (HX711 por PIO), calibração e armazenamento em flash. Passa nos testes de PC. O driver PIO e a flash ainda não foram testados na bancada.
 
 ## Camadas (cada uma só chama a de baixo)
 ```
 src/main.c            L5  laço principal
 src/app/              L4  máquinas de estado (C puro, sem Pico SDK)
-src/services/         L3  crc16, perfil de movimento, fim de ensaio (C puro, sem Pico SDK)
+src/services/         L3  crc16, crc32, perfil de movimento, fim de ensaio, célula de carga, armazenamento da calibração (C puro, sem Pico SDK)
 src/hal/              L2  interfaces (cabeçalhos)
 src/drivers_pico2/    L1  implementação com o Pico SDK (única camada que conhece o chip)
 src/board/            pinos;  src/config/ parâmetros da máquina

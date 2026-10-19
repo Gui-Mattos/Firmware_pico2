@@ -1,0 +1,19 @@
+; HX711 por PIO (Pico 2). Pinos: SCK = side-set, DOUT = entrada (IN base e WAIT PIN 0).
+; Datasheet HX711, "Serial Interface": DOUT em nivel baixo = dado pronto; 24 pulsos em PD_SCK entregam o dado,
+; MSB primeiro; o 25o pulso escolhe o proximo ciclo (canal A, ganho 128). PD_SCK alto por mais de 60 us poe o
+; chip em power-down: aqui o SCK NUNCA fica alto durante uma espera (todas as esperas sao com SCK baixo).
+; Relogio da PIO: 2,5 MHz (1 ciclo = 0,4 us): SCK alto 1,2 us e baixo 1,2 us (typ. 1 us; limites 0,2 a 50 us).
+.program hx711
+.side_set 1
+
+.wrap_target
+    wait 0 pin 0        side 0          ; espera DOUT baixo (dado pronto)
+    set x, 23           side 0          ; 24 bits
+bitloop:
+    nop                 side 1 [2]      ; SCK alto (3 ciclos)
+    in pins, 1          side 0 [1]      ; SCK baixo e le DOUT (2 ciclos); autopush ao completar 24 bits
+    jmp x-- bitloop     side 0          ; (3 ciclos baixo no total)
+    nop                 side 1 [2]      ; 25o pulso: canal A, ganho 128
+    nop                 side 0 [2]
+    wait 1 pin 0        side 0          ; DOUT volta a alto: evita ler duas vezes o mesmo dado
+.wrap

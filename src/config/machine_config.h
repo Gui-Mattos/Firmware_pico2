@@ -31,4 +31,21 @@
 #define RUPTURE_MIN_FORCE_N   1.0f    /* ignora ruído com máximo ainda pequeno (proposta) */
 #define JOG_MAX_MM_MIN_X100   6000u   /* 60,00 mm/min (proposta) */
 
+/* --- Célula de carga / HX711 (v0.2.0; valores a validar na bancada) --- */
+/* O módulo vem com RATE fixo em 80 SPS (sem pino acessível): a taxa de saída é 80 / decimação. */
+#define LC_ADC_SPS_HW            80u
+#define LC_CAPACITY_DEFAULT_G    36000u   /* célula do projeto: 36 kg (decisão do usuário, 19/10/2026) */
+#define LC_CAPACITY_MIN_G        1000u
+#define LC_CAPACITY_MAX_G        200000u
+/* Sobrecarga proporcional à capacidade: 30 kgf para 36 kg (5/6). Para 10 kg dá 8,33 kgf (usuário: 8,3 kgf). */
+#define OVERLOAD_FRACTION_NUM    5u
+#define OVERLOAD_FRACTION_DEN    6u
+#define LC_TIMEOUT_US            500000u  /* sem amostra por 0,5 s: módulo ausente ou travado */
+#define LC_FROZEN_SAMPLES        40u      /* 40 leituras idênticas seguidas: congelado */
+/* Calibração */
+#define CAL_MASS_MIN_PERCENT     10u      /* massa de referência >= 10% da capacidade */
+#define CAL_CAPTURE_SAMPLES      160u     /* 2 s a 80 SPS */
+#define CAL_MAX_SPREAD_COUNTS    2000     /* máx-mín dentro da captura (estabilidade) */
+#define CAL_MIN_SPAN_COUNTS      10000    /* resposta mínima entre zero e massa */
+
 #endif
