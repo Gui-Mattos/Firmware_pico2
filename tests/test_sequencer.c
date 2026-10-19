@@ -69,6 +69,11 @@ static bool run_until_state(machine_state_t s, uint32_t max_ms)
     for (uint32_t i = 0; i < max_ms; i++) { if (U.state == s) { return true; } tick(CMD_NONE); }
     return U.state == s;
 }
+static bool run_until_phase(seq_phase_t p, uint32_t max_ms)
+{
+    for (uint32_t i = 0; i < max_ms; i++) { if (U.sq.phase == p) { return true; } tick(CMD_NONE); }
+    return U.sq.phase == p;
+}
 static void run(uint32_t ms) { for (uint32_t i = 0; i < ms; i++) { tick(CMD_NONE); } }
 
 static void to_not_ref(void) { world_init(); run(3); }
@@ -88,7 +93,8 @@ static void test_ref_normal_and_repeatable(void)
     CHECK(U.sq.referenced);
     CHECK(U.sq.zero_steps >= S0 && U.sq.zero_steps <= S0 + 40);       /* parou logo depois de fechar o sensor */
     CHECK_EQ(U.sf.latched, 0u);
-    CHECK(fabsf(seq_position_mm(&U.sq)) < 0.01f);
+    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - 200 * (int32_t)STEPS_PER_MM);   /* abertura padrão 100 mm = 200 mm do sensor */
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
     CHECK(!stepper_ctl_busy(&U.mv));
     const int32_t z1 = U.sq.zero_steps;
     tick(CMD_REF);                                   /* de PRONTO também pode referenciar */
@@ -172,7 +178,7 @@ static void prepare_test(void)
 {
     to_not_ref(); do_ref();
     specimen = true; f_base = 0.0f;
-    contact_mm_pos_steps = (float)(U.sq.zero_steps + 2 * (int32_t)STEPS_PER_MM);   /* contato 2 mm adiante */
+    contact_mm_pos_steps = (float)(U.sq.goto_target + 2 * (int32_t)STEPS_PER_MM);   /* contato 2 mm adiante da posição de ensaio */
     run(100);
     tick(CMD_CLAMP); CHECK_EQ(U.state, ST_CLAMPING);
     run(GRIPS_SETTLE_MS + 50);
@@ -197,7 +203,7 @@ static void test_full_test_with_rupture_and_return(void)
     tick(CMD_RETURN); CHECK_EQ(U.state, ST_RETURN);
     CHECK(run_until_state(ST_READY, 60000));
     CHECK(!U.sq.grips_closed); CHECK(!hal_grips_get());
-    CHECK(abs(fs_pos - U.sq.zero_steps) <= SEQ_POS_TOL_STEPS);
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
     CHECK_EQ(U.sf.latched, 0u);
 }
 
@@ -210,19 +216,22 @@ static void test_abort_in_test(void)
     CHECK_EQ(U.state, ST_RETURN);
     CHECK(run_until_state(ST_READY, 60000));
     CHECK(!hal_grips_get());
-    CHECK(abs(fs_pos - U.sq.zero_steps) <= SEQ_POS_TOL_STEPS);
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
 }
 
-static void test_abort_in_return_keeps_grips(void)
+static void test_abort_in_return_completes_and_opens_grips(void)
 {
     prepare_test();
     CHECK(run_until_state(ST_DONE, 120000));
     tick(CMD_RETURN); run(500);
     CHECK_EQ(U.state, ST_RETURN);
     tick(CMD_ABORT);
-    CHECK_EQ(U.state, ST_READY);
-    CHECK(!stepper_ctl_busy(&U.mv));
-    CHECK(hal_grips_get());                           /* decisão do usuário: abortar o retorno não mexe nas garras */
+    CHECK_EQ(U.state, ST_RETURN);                     /* abortar o retorno não o interrompe */
+    CHECK(stepper_ctl_busy(&U.mv));
+    CHECK(hal_grips_get());
+    CHECK(run_until_state(ST_READY, 60000));
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
+    CHECK(!hal_grips_get());                          /* chegou e abriu as garras sozinho */
 }
 
 static void test_no_sample_fault(void)
@@ -234,7 +243,7 @@ static void test_no_sample_fault(void)
     CHECK(run_until_state(ST_FAULT, 120000));
     CHECK((U.sf.latched & SAFE_F_NO_SAMPLE) != 0u);
     CHECK(!stepper_ctl_busy(&U.mv));
-    const int32_t start_to_here = fs_pos - U.sq.zero_steps;
+    const int32_t start_to_here = fs_pos - U.sq.goto_target;
     CHECK(start_to_here >= 20 * (int32_t)STEPS_PER_MM - 100);
     CHECK(start_to_here < 21 * (int32_t)STEPS_PER_MM);
     CHECK(hal_grips_get());                           /* falha não solta a amostra */
@@ -243,7 +252,7 @@ static void test_no_sample_fault(void)
 static void test_max_travel_without_rupture(void)
 {
     to_not_ref(); do_ref();
-    specimen = true; k_n_per_mm = 0.1f; f_break = 1000.0f; contact_mm_pos_steps = (float)U.sq.zero_steps;
+    specimen = true; k_n_per_mm = 0.1f; f_break = 1000.0f; contact_mm_pos_steps = (float)U.sq.goto_target;
     run(100);
     tick(CMD_CLAMP); run(GRIPS_SETTLE_MS + 50);
     tick(CMD_TEST); CHECK_EQ(U.state, ST_TEST);
@@ -267,8 +276,61 @@ static void test_estop_during_test_stops_motor(void)
     CHECK_EQ(U.sq.phase, SQ_IDLE);
 }
 
+static void test_gap_setting(void)
+{
+    to_not_ref();
+    CHECK_EQ(U.sq.gap_mm, GAP_DEFAULT_MM);
+    CHECK(!seq_set_gap_mm(&U.sq, 39)); CHECK(!seq_set_gap_mm(&U.sq, 251)); CHECK(!seq_set_gap_mm(&U.sq, 0));
+    CHECK_EQ(U.sq.gap_mm, GAP_DEFAULT_MM);
+    CHECK(seq_set_gap_mm(&U.sq, 40)); CHECK(seq_set_gap_mm(&U.sq, 250));
+    CHECK(seq_set_gap_mm(&U.sq, 180));
+    do_ref();
+    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - 120 * (int32_t)STEPS_PER_MM);
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
+    CHECK(seq_set_gap_mm(&U.sq, 250));                 /* ocioso: aceito; o carro nao se mexe */
+    run(2);
+    CHECK_EQ(U.state, ST_READY);
+    tick(CMD_GOTO_GAP);
+    CHECK_EQ(U.state, ST_READY); CHECK_EQ(U.sq.phase, SQ_POSITION);
+    CHECK(!seq_set_gap_mm(&U.sq, 100));                /* ocupado */
+    CHECK(run_until_phase(SQ_IDLE, 200000));
+    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - 50 * (int32_t)STEPS_PER_MM);
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
+    CHECK_EQ(U.state, ST_READY);
+    CHECK(seq_set_gap_mm(&U.sq, 40));
+    tick(CMD_GOTO_GAP); CHECK(run_until_phase(SQ_IDLE, 300000));
+    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - 260 * (int32_t)STEPS_PER_MM);
+    CHECK_EQ(U.sf.latched, 0u);
+}
+
+static void test_clamp_refused_off_gap_then_goto(void)
+{
+    to_not_ref(); do_ref();
+    specimen = true; run(50);
+    CHECK(seq_set_gap_mm(&U.sq, 60));                  /* muda a abertura com o carro ja referenciado */
+    run(2);
+    tick(CMD_CLAMP);
+    CHECK_EQ(U.state, ST_READY); CHECK(!hal_grips_get());   /* fora da abertura: nao fixa */
+    tick(CMD_GOTO_GAP);
+    tick(CMD_CLAMP);                                   /* durante o reposicionamento: recusado */
+    CHECK_EQ(U.state, ST_READY); CHECK(!hal_grips_get());
+    tick(CMD_REF); CHECK_EQ(U.state, ST_READY);        /* ref tambem recusada enquanto reposiciona */
+    run(3000);
+    tick(CMD_ABORT);                                   /* aborta o reposicionamento no meio */
+    CHECK(!stepper_ctl_busy(&U.mv));
+    const int32_t p = fs_pos; run(50); CHECK_EQ(fs_pos, p);
+    tick(CMD_CLAMP); CHECK_EQ(U.state, ST_READY);      /* parado no meio do caminho: ainda fora */
+    tick(CMD_GOTO_GAP);
+    CHECK(run_until_phase(SQ_IDLE, 200000));
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
+    contact_mm_pos_steps = (float)(fs_pos + 100 * (int32_t)STEPS_PER_MM);
+    tick(CMD_CLAMP); CHECK_EQ(U.state, ST_CLAMPING); CHECK(hal_grips_get());   /* na abertura: fixa */
+}
+
 int main(void)
 {
+    RUN(test_clamp_refused_off_gap_then_goto);
+    RUN(test_gap_setting);
     RUN(test_ref_normal_and_repeatable);
     RUN(test_ref_starting_on_sensor);
     RUN(test_ref_sensor_missing);
@@ -277,7 +339,7 @@ int main(void)
     RUN(test_clamp_preconditions);
     RUN(test_full_test_with_rupture_and_return);
     RUN(test_abort_in_test);
-    RUN(test_abort_in_return_keeps_grips);
+    RUN(test_abort_in_return_completes_and_opens_grips);
     RUN(test_no_sample_fault);
     RUN(test_max_travel_without_rupture);
     RUN(test_estop_during_test_stops_motor);

@@ -17,6 +17,28 @@ void seq_init(sequencer_t *s, stepper_ctl_t *mv, const safety_t *sf)
     s->mv = mv;
     s->sf = sf;
     s->phase = SQ_IDLE;
+    s->gap_mm = GAP_DEFAULT_MM;
+}
+
+static int32_t ready_offset_steps(const sequencer_t *s)
+{
+    return -(int32_t)((REF_OPENING_MM - s->gap_mm) * STEPS_PER_MM);
+}
+
+int32_t seq_ready_target(const sequencer_t *s)
+{
+    return s->zero_steps + ready_offset_steps(s);
+}
+
+bool seq_set_gap_mm(sequencer_t *s, uint32_t mm)
+{
+    const bool running = (s->phase >= SQ_REF_SEARCH && s->phase <= SQ_REF_GOTO_READY) || s->phase == SQ_TEST_RUN ||
+                         s->phase == SQ_RETURN_RUN || s->phase == SQ_POSITION;
+    if (mm < GAP_MIN_MM || mm > GAP_MAX_MM || running) {
+        return false;
+    }
+    s->gap_mm = mm;
+    return true;
 }
 
 static bool start_move(sequencer_t *s, int32_t steps, uint32_t speed_x100)
@@ -104,7 +126,7 @@ static void ref_update(sequencer_t *s, const seq_env_t *env)
             stepper_ctl_stop(s->mv);
             s->zero_steps = hal_stepper_position();
             s->referenced = true;
-            s->goto_target = s->zero_steps + mmx100_to_steps((uint32_t)READY_POS_MM_X100);
+            s->goto_target = s->zero_steps + ready_offset_steps(s);
             const int32_t d = s->goto_target - s->zero_steps;
             if (d == 0) {
                 s->phase = SQ_REF_DONE;
@@ -180,7 +202,8 @@ void seq_update(sequencer_t *s, machine_state_t state, const seq_env_t *env, mac
     const bool ref_phase = (s->phase >= SQ_REF_SEARCH && s->phase <= SQ_REF_FAILED);
     const bool test_phase = (s->phase == SQ_TEST_RUN || s->phase == SQ_TEST_ENDED);
     const bool ret_phase = (s->phase == SQ_RETURN_RUN || s->phase == SQ_RETURN_DONE);
-    if ((ref_phase && state != ST_REFERENCING) || (test_phase && state != ST_TEST) || (ret_phase && state != ST_RETURN)) {
+    if ((ref_phase && state != ST_REFERENCING) || (test_phase && state != ST_TEST) || (ret_phase && state != ST_RETURN) ||
+        (s->phase == SQ_POSITION && state != ST_READY)) {
         s->phase = SQ_IDLE;
     }
     ref_update(s, env);
@@ -193,6 +216,12 @@ void seq_update(sequencer_t *s, machine_state_t state, const seq_env_t *env, mac
         }
     }
 
+    if (s->phase == SQ_POSITION && !stepper_ctl_busy(s->mv)) {
+        s->phase = SQ_IDLE;          /* terminou (ou parou): at_gap_pos diz se chegou */
+    }
+    in->positioning = (s->phase == SQ_POSITION);
+    in->at_gap_pos = s->referenced && !stepper_ctl_busy(s->mv) &&
+                     iabs(hal_stepper_position() - seq_ready_target(s)) <= SEQ_POS_TOL_STEPS;
     in->ref_done = (s->phase == SQ_REF_DONE);
     in->ref_failed = (s->phase == SQ_REF_FAILED);
     in->zero_ok = env->force_valid && fabsf(env->force_n) <= ZERO_TOL_N;
@@ -238,8 +267,16 @@ void seq_apply(sequencer_t *s, uint32_t actions)
             s->no_sample_event = true;   /* sem movimento não há ensaio: força a falha para o operador ver */
         }
     }
+    if ((actions & ACT_START_POSITION) != 0u) {
+        s->goto_target = seq_ready_target(s);
+        s->err = 0;
+        const int32_t d = s->goto_target - hal_stepper_position();
+        if (s->referenced && iabs(d) > SEQ_POS_TOL_STEPS && start_move(s, d, REF_SEARCH_MM_MIN_X100)) {
+            s->phase = SQ_POSITION;
+        }
+    }
     if ((actions & ACT_START_RETURN) != 0u) {
-        s->goto_target = s->zero_steps + mmx100_to_steps((uint32_t)READY_POS_MM_X100);
+        s->goto_target = s->zero_steps + ready_offset_steps(s);
         const int32_t d = s->goto_target - hal_stepper_position();
         s->err = 0;
         if (!s->referenced || iabs(d) <= SEQ_POS_TOL_STEPS) {
@@ -272,6 +309,7 @@ const char *seq_phase_name(seq_phase_t p)
     case SQ_TEST_ENDED:     return "ensaio: fim";
     case SQ_RETURN_RUN:     return "retorno";
     case SQ_RETURN_DONE:    return "retorno: chegou";
+    case SQ_POSITION:       return "reposicionando";
     default:                return "?";
     }
 }

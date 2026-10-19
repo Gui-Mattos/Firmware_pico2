@@ -8,6 +8,7 @@ static machine_inputs_t base(void)
     i.limits_ok = true;
     i.sample_id_ok = true;
     i.zero_ok = true;
+    i.at_gap_pos = true;
     return i;
 }
 
@@ -33,6 +34,9 @@ static void s_at_rest(machine_inputs_t *i) { i->at_rest_pos = true; }
 static void s_cleared(machine_inputs_t *i) { i->fault_cleared = true; }
 static void s_no_sample(machine_inputs_t *i) { i->sample_id_ok = false; }
 static void s_no_zero(machine_inputs_t *i) { i->zero_ok = false; }
+static void s_off_gap(machine_inputs_t *i) { i->at_gap_pos = false; }
+static void s_off_gap_clamp(machine_inputs_t *i) { i->at_gap_pos = false; i->grips_closed = true; i->preload_ok = true; }
+static void s_positioning(machine_inputs_t *i) { i->positioning = true; }
 static void s_abort_and_done(machine_inputs_t *i) { i->ref_done = true; }
 
 static const row_t rows[] = {
@@ -49,6 +53,14 @@ static const row_t rows[] = {
     { "pronto: re-referenciar", ST_READY,     CMD_REF,   s_none,         ST_REFERENCING, ACT_START_REF, RES_ACCEPTED },
     { "fixar",                ST_READY,       CMD_CLAMP, s_none,         ST_CLAMPING,    ACT_CLOSE_GRIPS, RES_ACCEPTED },
     { "fixar sem amostra",    ST_READY,       CMD_CLAMP, s_no_sample,    ST_READY,       ACT_NONE, RES_REJECTED_STATE },
+    { "fixar fora da abertura", ST_READY,     CMD_CLAMP, s_off_gap,      ST_READY,       ACT_NONE, RES_REJECTED_STATE },
+    { "reposicionar",         ST_READY,       CMD_GOTO_GAP, s_none,      ST_READY,       ACT_START_POSITION, RES_ACCEPTED },
+    { "reposicionar sem limites", ST_READY,   CMD_GOTO_GAP, s_limits_bad, ST_READY,      ACT_NONE, RES_REJECTED_STATE },
+    { "reposicionar sem referencia", ST_NOT_REF, CMD_GOTO_GAP, s_none,   ST_NOT_REF,     ACT_NONE, RES_REJECTED_STATE },
+    { "reposicionar fixado",  ST_CLAMPING,    CMD_GOTO_GAP, s_none,      ST_CLAMPING,    ACT_NONE, RES_REJECTED_STATE },
+    { "reposicionando: nao aceita ref", ST_READY, CMD_REF, s_positioning, ST_READY,      ACT_NONE, RES_REJECTED_STATE },
+    { "reposicionando: nao aceita fixar", ST_READY, CMD_CLAMP, s_positioning, ST_READY,  ACT_NONE, RES_REJECTED_STATE },
+    { "ensaiar fora da abertura", ST_CLAMPING, CMD_TEST, s_off_gap_clamp, ST_CLAMPING,   ACT_NONE, RES_REJECTED_STATE },
     { "fixar sem zero",       ST_READY,       CMD_CLAMP, s_no_zero,      ST_READY,       ACT_NONE, RES_REJECTED_STATE },
     { "ensaiar sem fixar",    ST_READY,       CMD_TEST,  s_clamp_ready,  ST_READY,       ACT_NONE, RES_REJECTED_STATE },
     { "abortar fixando",      ST_CLAMPING,    CMD_ABORT, s_none,         ST_READY,       ACT_OPEN_GRIPS, RES_ACCEPTED },
@@ -61,13 +73,13 @@ static const row_t rows[] = {
     { "retorno chegou",       ST_RETURN,      CMD_NONE,  s_at_rest,      ST_READY,       ACT_OPEN_GRIPS, RES_ACCEPTED },
     /* Decisão do usuário (15/10/2026): abortar durante o retorno PARA o retorno e vai a PRONTO,
      * sem acionar a válvula: as garras ficam como estão. */
-    { "abortar retornando",   ST_RETURN,      CMD_ABORT, s_none,         ST_READY,       ACT_STOP_PULSES, RES_ACCEPTED },
-    { "abortar tem prioridade sobre chegada ao repouso", ST_RETURN, CMD_ABORT, s_at_rest, ST_READY, ACT_STOP_PULSES, RES_ACCEPTED },
+    { "abortar retornando: o retorno continua", ST_RETURN, CMD_ABORT, s_none, ST_RETURN, ACT_NONE, RES_ACCEPTED },
+    { "abortar retornando ja no repouso: chega e abre as garras no ciclo seguinte", ST_RETURN, CMD_ABORT, s_at_rest, ST_RETURN, ACT_NONE, RES_ACCEPTED },
     { "reconhecer falha",     ST_FAULT,       CMD_ACK,   s_cleared,      ST_NOT_REF,     ACT_NONE, RES_ACCEPTED },
     { "reconhecer sem causa removida", ST_FAULT, CMD_ACK, s_none,        ST_FAULT,       ACT_NONE, RES_REJECTED_STATE },
     { "falha recusa referenciar", ST_FAULT,   CMD_REF,   s_cleared,      ST_FAULT,       ACT_NONE, RES_REJECTED_STATE },
     { "falha recusa fixar",   ST_FAULT,       CMD_CLAMP, s_cleared,      ST_FAULT,       ACT_NONE, RES_REJECTED_STATE },
-    { "abortar e idempotente", ST_READY,      CMD_ABORT, s_none,         ST_READY,       ACT_NONE, RES_ACCEPTED },
+    { "abortar em pronto para o reposicionamento", ST_READY, CMD_ABORT, s_none, ST_READY, ACT_STOP_PULSES, RES_ACCEPTED },
 };
 
 static void test_table(void)
@@ -107,7 +119,7 @@ static void test_fault_from_every_state(void)
 /* Falha crítica prevalece sobre abortar e sobre qualquer comando */
 static void test_fault_beats_commands(void)
 {
-    for (int c = CMD_NONE; c <= CMD_ACK; c++) {
+    for (int c = CMD_NONE; c <= CMD_GOTO_GAP; c++) {
         machine_inputs_t in = base();
         in.critical_fault = true;
         in.cmd = (machine_cmd_t)c;
@@ -160,11 +172,11 @@ static void test_abort_effects(void)
         [ST_INIT]        = { ST_INIT,    ACT_NONE },
         [ST_NOT_REF]     = { ST_NOT_REF, ACT_NONE },
         [ST_REFERENCING] = { ST_NOT_REF, ACT_STOP_PULSES },
-        [ST_READY]       = { ST_READY,   ACT_NONE },
+        [ST_READY]       = { ST_READY,   ACT_STOP_PULSES },
         [ST_CLAMPING]    = { ST_READY,   ACT_OPEN_GRIPS },
         [ST_TEST]        = { ST_RETURN,  ACT_STOP_PULSES | ACT_START_RETURN },
         [ST_DONE]        = { ST_DONE,    ACT_NONE },
-        [ST_RETURN]      = { ST_READY,   ACT_STOP_PULSES },
+        [ST_RETURN]      = { ST_RETURN,  ACT_NONE },
         [ST_FAULT]       = { ST_FAULT,   ACT_NONE },
     };
     for (int s = ST_INIT; s < ST_COUNT; s++) {
@@ -177,14 +189,14 @@ static void test_abort_effects(void)
     }
 }
 
-/* Abortar o retorno não inicia outro movimento nem mexe na válvula */
-static void test_abort_return_is_a_pure_stop(void)
+/* Abortar o retorno não para o motor, não inicia outro movimento nem mexe na válvula: o retorno segue até o repouso */
+static void test_abort_return_is_ignored(void)
 {
     machine_inputs_t in = base();
     in.cmd = CMD_ABORT;
     in.at_rest_pos = true;
     const machine_out_t o = machine_step(ST_RETURN, &in);
-    CHECK(o.actions & ACT_STOP_PULSES);
+    CHECK(!(o.actions & ACT_STOP_PULSES));
     CHECK(!(o.actions & (ACT_OPEN_GRIPS | ACT_CLOSE_GRIPS | ACT_START_RETURN | ACT_START_TEST
                          | ACT_START_REF)));
 }
@@ -197,6 +209,6 @@ int main(void)
     RUN(test_jog);
     RUN(test_fault_is_sticky);
     RUN(test_abort_effects);
-    RUN(test_abort_return_is_a_pure_stop);
+    RUN(test_abort_return_is_ignored);
     MU_DONE();
 }

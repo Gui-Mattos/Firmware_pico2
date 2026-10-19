@@ -2,6 +2,7 @@
 
 _Static_assert(ST_FAULT == 8, "estados devem coincidir com os códigos Modbus");
 _Static_assert(CMD_ACK == 8, "comandos devem coincidir com os códigos Modbus");
+_Static_assert(CMD_GOTO_GAP == 9, "extensao do registrador de comandos");
 
 bool machine_jog_allowed(machine_state_t s)
 {
@@ -34,11 +35,13 @@ machine_out_t machine_step(machine_state_t s, const machine_inputs_t *in)
     if (cmd == CMD_ABORT) {
         switch (s) {
         case ST_REFERENCING: return out(ST_NOT_REF, ACT_STOP_PULSES, RES_ACCEPTED);
+        case ST_READY:       return out(s, ACT_STOP_PULSES, RES_ACCEPTED);   /* interrompe o reposicionamento */
         case ST_CLAMPING:    return out(ST_READY, ACT_OPEN_GRIPS, RES_ACCEPTED);
         case ST_TEST:        return out(ST_RETURN, ACT_STOP_PULSES | ACT_START_RETURN, RES_ACCEPTED);
-        /* Decisão do usuário (15/10/2026): abortar o retorno só PARA o motor e vai a PRONTO.
-         * Não aciona a válvula: as garras ficam como estão (diferente da chegada normal ao repouso). */
-        case ST_RETURN:      return out(ST_READY, ACT_STOP_PULSES, RES_ACCEPTED);
+        /* Decisão do usuário (19/10/2026, revisa a de 15/10): o retorno NÃO é interrompido por abortar. Ele termina na
+         * posição de repouso e abre as garras sozinho (não deixa o carro no meio do caminho com a amostra presa).
+         * Para parar o motor no meio do retorno: falha crítica (emergência, limite). */
+        case ST_RETURN:      return out(ST_RETURN, ACT_NONE, RES_ACCEPTED);
         default:             return out(s, ACT_NONE, RES_ACCEPTED);
         }
     }
@@ -63,16 +66,22 @@ machine_out_t machine_step(machine_state_t s, const machine_inputs_t *in)
         return out(s, ACT_NONE, rej);
 
     case ST_READY:
+        if (in->positioning) {
+            return out(s, ACT_NONE, rej);                  /* só abortar durante o reposicionamento */
+        }
+        if (cmd == CMD_GOTO_GAP && in->limits_ok) {
+            return out(s, ACT_START_POSITION, RES_ACCEPTED);
+        }
         if (cmd == CMD_REF && in->limits_ok) {
             return out(ST_REFERENCING, ACT_START_REF, RES_ACCEPTED);
         }
-        if (cmd == CMD_CLAMP && in->sample_id_ok && in->zero_ok) {
+        if (cmd == CMD_CLAMP && in->sample_id_ok && in->zero_ok && in->at_gap_pos) {
             return out(ST_CLAMPING, ACT_CLOSE_GRIPS, RES_ACCEPTED);
         }
         return out(s, ACT_NONE, rej);
 
     case ST_CLAMPING:
-        if (cmd == CMD_TEST && in->grips_closed && in->preload_ok) {
+        if (cmd == CMD_TEST && in->grips_closed && in->preload_ok && in->at_gap_pos) {
             return out(ST_TEST, ACT_START_TEST, RES_ACCEPTED);
         }
         return out(s, ACT_NONE, rej);

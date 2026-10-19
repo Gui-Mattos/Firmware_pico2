@@ -4,11 +4,13 @@
  * Comandos de bancada do motor (só compilados com TRACAO_BENCH_COMMANDS=1):
  *   mov <passos> <vel> [acc]  passos com sinal; vel = 400hz ou 20mm/min; acc em passos/s2 (padrão 10 mm/s2)
  *   stop                      parada imediata
- *   pos                       posição e estado do movimento
+ *   pos                       referenciado: abertura entre as garras (300 mm + posição em relação ao zero); senão, passos
  *   meter                     estatísticas do medidor de pulsos (zerado a cada mov)
  *   in                        estado das entradas (referência, limites, emergência) e falhas travadas
  *   ack                       reconhece a falha (só limpa se a causa sumiu)
  *   ref | clamp | test | abort | return   comandos da máquina de estados (referenciar, fixar, ensaiar, abortar, retornar)
+ *   gap [mm]                 abertura entre as garras do ensaio (40..250, padrão 100)
+ *   goto                     reposiciona o carro na abertura de ensaio (em PRONTO); fixar e ensaiar exigem estar nela
  *   st                        estado, fase do sequenciador, posição relativa ao zero, garras
  *   ena 0|1                   nível elétrico de GP12 (ENA) para o teste de polaridade; recusado com o motor em movimento
  * O mov respeita a segurança: nunca em direção a um limite acionado; em FALHA só no sentido que libera, a no máximo 60 mm/min.
@@ -26,14 +28,14 @@ typedef struct {
     stepper_ctl_t *mv;
     const safety_t *sf;
     const inputs_ctl_t *inp;
-    const sequencer_t *sq;      /* pode ser nulo */
+    sequencer_t *sq;            /* pode ser nulo */
     machine_cmd_t pending;
     machine_state_t state;
     mv_state_t last;
     uint32_t planned;
 } bench_cli_t;
 
-void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp, const sequencer_t *sq);
+void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp, sequencer_t *sq);
 machine_cmd_t bench_cli_take_cmd(bench_cli_t *b);          /* comando pedido pela bancada (CMD_ACK) e limpa */
 void bench_cli_set_state(bench_cli_t *b, machine_state_t s);
 bool bench_cli_command(void *ctx, int argc, char **argv);   /* gancho do cal_cli: true se tratou o comando */

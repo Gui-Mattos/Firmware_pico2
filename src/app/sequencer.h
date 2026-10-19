@@ -27,7 +27,8 @@ typedef enum {
     SQ_TEST_RUN,
     SQ_TEST_ENDED,
     SQ_RETURN_RUN,
-    SQ_RETURN_DONE
+    SQ_RETURN_DONE,
+    SQ_POSITION         /* reposicionamento em PRONTO */
 } seq_phase_t;
 
 typedef struct {
@@ -54,7 +55,8 @@ typedef struct {
     bool     referenced;
     int32_t  zero_steps;        /* posição absoluta (passos) do sensor */
     int32_t  clear_target;
-    int32_t  goto_target;
+    int32_t  goto_target;       /* posição de PRONTO (passos absolutos) */
+    uint32_t gap_mm;            /* abertura entre as garras escolhida pelo operador */
     int32_t  test_start;
     bool     grips_closed;      /* comando enviado à válvula */
     uint32_t grips_t_ms;
@@ -76,6 +78,10 @@ void seq_update(sequencer_t *s, machine_state_t state, const seq_env_t *env, mac
 /* Executa as ações pedidas pela máquina de estados (ACT_*). Chamar logo depois de machine_step. */
 void seq_apply(sequencer_t *s, uint32_t actions);
 
+/* Abertura de ensaio (GAP_MIN_MM..GAP_MAX_MM). Vale a partir da próxima referência ou retorno. false se fora da faixa ou se
+ * o sequenciador estiver ocupado. */
+int32_t seq_ready_target(const sequencer_t *s);   /* posicao absoluta (passos) da abertura de ensaio atual */
+bool seq_set_gap_mm(sequencer_t *s, uint32_t mm);
 float seq_position_mm(const sequencer_t *s);   /* posição em mm em relação ao zero do sensor */
 const char *seq_phase_name(seq_phase_t p);
 

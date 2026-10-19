@@ -71,7 +71,7 @@ bool bench_parse_speed(const char *s, bool *is_hz, uint32_t *value_x100)
 
 static void usage(void)
 {
-    hal_log("bancada: mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos | meter | in | st | ack | ena 0|1\n");
+    hal_log("bancada: gap [mm] | goto | mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos (abertura, se referenciado) | meter | in | st | ack | ena 0|1\n");
     hal_log("         ref | clamp | test | abort | return\n");
 }
 
@@ -141,6 +141,14 @@ static void cmd_mov(bench_cli_t *b, int argc, char **argv)
 
 static void cmd_pos(bench_cli_t *b)
 {
+    if (b->sq != 0 && b->sq->referenced) {
+        /* abertura entre as garras = abertura no sensor + posicao em relacao ao zero (o sentido + aumenta a abertura) */
+        const double rel_mm = (double)(hal_stepper_position() - b->sq->zero_steps) / (double)STEPS_PER_MM;
+        hal_log("abertura %.3f mm (= %u %+.3f), posicao %ld passos, movimento %s, passos feitos %lu\n",
+                (double)REF_OPENING_MM + rel_mm, REF_OPENING_MM, rel_mm, (long)hal_stepper_position(),
+                mv_name(b->mv->state), (unsigned long)hal_stepper_steps_done());
+        return;
+    }
     hal_log("posicao %ld passos (%.3f mm), movimento %s, passos feitos %lu\n", (long)hal_stepper_position(),
             (double)hal_stepper_position() / (double)STEPS_PER_MM, mv_name(b->mv->state),
             (unsigned long)hal_stepper_steps_done());
@@ -196,9 +204,11 @@ static void cmd_st(bench_cli_t *b)
 {
     hal_log("estado %d", (int)b->state);
     if (b->sq != 0) {
-        hal_log(", fase [%s], %s, posicao %.3f mm do zero, garras %s", seq_phase_name(b->sq->phase),
+        hal_log(", fase [%s], abertura de ensaio %lu mm, %s, posicao %.3f mm do zero, garras %s", seq_phase_name(b->sq->phase),
+                (unsigned long)b->sq->gap_mm,
                 b->sq->referenced ? "referenciado" : "NAO referenciado", (double)seq_position_mm(b->sq),
                 b->sq->grips_closed ? "FECHADAS" : "abertas");
+        hal_log(", %s", seq_ready_target(b->sq) == hal_stepper_position() ? "na abertura de ensaio" : "FORA da abertura de ensaio");
         if (b->sq->err != 0) {
             hal_log(", erro: %s", b->sq->err);
         }
@@ -235,6 +245,8 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
     } else if (strcmp(argv[0], "ack") == 0) {
         b->pending = CMD_ACK;
         hal_log("reconhecimento pedido\n");
+    } else if (strcmp(argv[0], "goto") == 0) {
+        b->pending = CMD_GOTO_GAP;
     } else if (strcmp(argv[0], "ref") == 0) {
         b->pending = CMD_REF;
     } else if (strcmp(argv[0], "clamp") == 0) {
@@ -245,6 +257,18 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
         b->pending = CMD_ABORT;
     } else if (strcmp(argv[0], "return") == 0) {
         b->pending = CMD_RETURN;
+    } else if (strcmp(argv[0], "gap") == 0) {
+        int32_t mm;
+        if (b->sq == 0) {
+            hal_log("gap indisponivel\n");
+        } else if (argc < 2) {
+            hal_log("abertura de ensaio: %lu mm (faixa %u..%u)\n", (unsigned long)b->sq->gap_mm, GAP_MIN_MM, GAP_MAX_MM);
+        } else if (!bench_parse_steps(argv[1], &mm) || mm < 0 || !state_ok(b->state) ||
+                   !seq_set_gap_mm(b->sq, (uint32_t)mm)) {
+            hal_log("recusado: abertura de %u a %u mm e estado sem movimento\n", GAP_MIN_MM, GAP_MAX_MM);
+        } else {
+            hal_log("abertura de ensaio = %ld mm; use goto para reposicionar (ref e return tambem vao para ela)\n", (long)mm);
+        }
     } else if (strcmp(argv[0], "st") == 0) {
         cmd_st(b);
     } else {
@@ -260,7 +284,7 @@ machine_cmd_t bench_cli_take_cmd(bench_cli_t *b)
     return c;
 }
 
-void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp, const sequencer_t *sq)
+void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp, sequencer_t *sq)
 {
     memset(b, 0, sizeof(*b));
     b->mv = mv;
@@ -281,7 +305,7 @@ void bench_cli_tick(bench_cli_t *b)
     const mv_state_t now = b->mv->state;
     if (b->last == MV_RUNNING && now != MV_RUNNING) {
         hal_log("movimento %s; posicao %ld passos, passos feitos %lu de %lu\n", mv_name(now),
-                (long)hal_stepper_position(), (unsigned long)hal_stepper_steps_done(), (unsigned long)b->planned);
+                (long)hal_stepper_position(), (unsigned long)hal_stepper_steps_done(), (unsigned long)b->mv->planned);
     }
     b->last = now;
 }

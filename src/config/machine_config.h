@@ -78,9 +78,13 @@
 #define REF_BACKOFF_MAX_MM         20u    /* sem soltar o sensor até aqui: falha */
 #define REF_CLEAR_MM_X100         100u    /* 1,00 mm além do ponto em que o sensor soltou */
 #define REF_APPROACH_MAX_MM        25u
-/* Posição de PRONTO/repouso em relação ao sensor (mm x100, com sinal). 0 = fica no sensor. O plano cita 180 mm entre
- * garras: definir quando a geometria da máquina for conhecida. */
-#define READY_POS_MM_X100          0
+/* Abertura entre as garras (comprimento livre da amostra), definida pelo operador. No sensor de referência a abertura é
+ * REF_OPENING_MM; o sentido + do motor AUMENTA a abertura (a garra móvel puxa a amostra e a força sobe).
+ * Posição de PRONTO/repouso = a posição da abertura escolhida: zero - (REF_OPENING_MM - abertura). */
+#define REF_OPENING_MM           300u
+#define GAP_MIN_MM                40u
+#define GAP_MAX_MM               250u
+#define GAP_DEFAULT_MM           100u
 #define SEQ_POS_TOL_STEPS          3
 /* Fixação e ensaio */
 #define ZERO_TOL_N                 0.5f   /* força em repouso aceita para fixar */

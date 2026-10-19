@@ -8,6 +8,8 @@ Data: 2026-10-19. Estado: proposta implementada, **não validada no hardware**.
 3. Válvula das garras simulada por LED em GP18 (pino 24).
 4. Critério de ruptura mantido (90 % do máximo, 2 s contínuos); pode mudar depois dos ensaios com amostras reais.
 
+5. Abortar durante o retorno (19/10/2026, revisa a decisão de 15/10): não interrompe. O carro termina o retorno e abre as garras sozinho. Parar no meio do retorno só por falha crítica (emergência, limite).
+
 ## Números propostos
 | Parâmetro | Valor | Motivo |
 |---|---|---|
@@ -26,6 +28,6 @@ Data: 2026-10-19. Estado: proposta implementada, **não validada no hardware**.
 `machine_fsm` (puro) -> `supervisor` (ciclo de 1 ms) -> `sequencer` (movimentos e eventos) -> `stepper_ctl` / `hal_grips`. O sequenciador abandona qualquer fase quando a máquina de estados sai do estado correspondente (falha, aborto), então não há movimento "órfão". Falha de segurança continua parando os pulsos no mesmo ciclo e não mexe nas garras (D14).
 
 ## Pendências
-- Geometria: `READY_POS_MM_X100` (posição de pronto em relação ao sensor) e sentido do ensaio em relação ao sensor e aos limites.
+- Abertura de ensaio (usuário, 19/10/2026): 40 a 250 mm, padrão 100 mm, escolhida pelo operador; no sensor a abertura é 300 mm e o sentido + a aumenta. PRONTO = zero - (300 - abertura). Mudar a abertura com o carro referenciado não exige nova referência: o comando `goto` (código 9, extensão do Modbus, aprovada em 19/10/2026) reposiciona. Fixar e ensaiar exigem o carro parado na abertura escolhida. Falta conferir o curso até o limite mínimo (abertura 40 mm = 260 mm antes do sensor).
 - Pressostato real das garras (hoje só tempo fixo).
 - Registro dos resultados no Modbus (passo seguinte).

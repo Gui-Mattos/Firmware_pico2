@@ -27,7 +27,8 @@ typedef enum {
     CMD_RETURN = 5,
     CMD_JOG_POS = 6,
     CMD_JOG_NEG = 7,
-    CMD_ACK = 8
+    CMD_ACK = 8,
+    CMD_GOTO_GAP = 9          /* v0.5.1: reposiciona o carro na abertura de ensaio (PRONTO). Extensao do registrador 2: aprovada pelo usuario em 19/10/2026 */
 } machine_cmd_t;
 
 typedef enum { END_NONE = 0, END_RUPTURE, END_MAX_TRAVEL } test_end_t;
@@ -46,6 +47,8 @@ typedef struct {
     bool grips_closed;        /* garras fechadas e pressão OK */
     bool preload_ok;          /* pré-carga na faixa */
     bool at_rest_pos;
+    bool at_gap_pos;          /* carro na posicao da abertura de ensaio escolhida, parado */
+    bool positioning;         /* reposicionamento em andamento */
     bool fault_cleared;       /* causa da falha removida */
     bool critical_fault;      /* falha crítica ativa neste ciclo */
     test_end_t end;
@@ -59,7 +62,8 @@ enum {
     ACT_CLOSE_GRIPS = 1u << 2,   /* energiza a válvula */
     ACT_OPEN_GRIPS = 1u << 3,    /* desenergiza a válvula */
     ACT_START_TEST = 1u << 4,
-    ACT_START_RETURN = 1u << 5
+    ACT_START_RETURN = 1u << 5,
+    ACT_START_POSITION = 1u << 6   /* vai para a abertura de ensaio sem trocar de estado */
 };
 
 typedef struct {
