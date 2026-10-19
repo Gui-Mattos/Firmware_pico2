@@ -2,6 +2,18 @@
 
 Formato: uma seção por versão (tag do git). v0.x = desenvolvimento antes da primeira versão funcional completa (v1.0).
 
+## v0.3.0 (2026-10-19)
+- **Gerador de pulsos de passo por PIO** (PIO1 SM0, relógio de 1 MHz). STEP = GP10 (alto = pulso ativo no MOSFET), DIR = GP11, ENA = GP12 (nível alto antes de virar saída, sem glitch). Pulso de 5 us em alto, baixo >= 5 us, período mínimo 10 us, DIR/ENA 20 us antes do primeiro pulso.
+- Perfil trapezoidal em forma fechada (`services/step_gen`): f(n) = min(cruzeiro, raiz(fs^2 + 2 a n), raiz(fs^2 + 2 a (N-1-n))); período em us com resto fracionário (Q16), então 20 mm/min dá média de 2343,75 us. Aceleração padrão 10 mm/s2, partida a 50 Hz (primeiro e último intervalo = 20 ms).
+- **Anel de 128 períodos** (`services/period_ring`, um produtor e um consumidor): o tick de 1 ms abastece, a interrupção "fim de passo" da PIO conta a posição e reabastece a FIFO de 8. Sem período, a PIO para com STEP baixo; `stepper_ctl` detecta o subfluxo (TXSTALL com passos pendentes), para na hora e marca `MV_UNDERFLOW`.
+- `app/stepper_ctl`: um movimento por vez, passos com sinal, parada imediata a qualquer momento (STEP forçado a baixo, FIFO e anel limpos, ENA mantido; incerteza de +-1 passo).
+- Durante o movimento o `cal_cli` recebe ST_TEST: nada de apagar/gravar flash (trava o processador por dezenas de ms e esvaziaria o anel).
+- **Comandos de bancada** (só com `TRACAO_BENCH_COMMANDS 1` em `src/config/bench_config.h`; padrão 0): `mov <passos> <400hz|20mm/min> [acc]`, `stop`, `pos`, `meter`. Limite de bancada 6400 Hz (o plano dizia 2 kHz; 6,4 kHz é o retorno de 300 mm/min e o T-04 precisa desse patamar).
+- **Medidor de pulsos** (PIO0 SM1, 40 ns por contagem, só bancada) lê o pino STEP e mede largura, jitter e quantidade: autoteste do T-04 sem osciloscópio nem analisador lógico.
+- Testes de PC: 12 executáveis. Novos: `period_ring` (111171 verificações), `step_gen` (27152), `stepper_ctl` (3036; HAL falso que imita a PIO, com subfluxo injetado) e `bench_cli` (44). Todos limpos com ASan/UBSan. Os três programas .pio foram montados com o pioasm do SDK sem erro.
+- Atenção: drivers `stepper_pio.c` e `pulse_meter_pio.c` **não compilados contra o SDK nem testados no hardware**. Sentido de DIR (`DRV_DIR_FORWARD_LEVEL`) e polaridade do ENA a conferir na bancada **antes de ligar o motor**. Primeiros testes sempre sem o motor no DM542.
+- Decisão: `docs/decisoes/0006-gerador-de-passos-pio.md`. Procedimento: `docs/validacao/0002-gerador-de-passos-procedimento.md`.
+
 ## v0.2.0 (2026-10-19)
 - **Célula de carga com HX711 por PIO** (GP6 = SCK, GP7 = DT), canal A, ganho 128. O módulo tem RATE fixo em 80 SPS; a taxa de saída é 80 / decimação (80, 40, 20, 10 SPS), padrão 80.
 - Serviço `load_cell` (C puro): extensão de sinal de 24 bits, mediana de 3 + média, tara, calibração de dois pontos, kgf e N, detecção de módulo ausente (timeout 0,5 s), saturação e leitura congelada. Capacidade da célula configurável (1 a 200 kg), padrão 36 kg. Limite de sobrecarga proporcional à capacidade (5/6: 30 kgf para 36 kg, 8,33 kgf para 10 kg); `OVERLOAD_N` fixo continua para a célula padrão.

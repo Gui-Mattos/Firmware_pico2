@@ -21,6 +21,8 @@
 #define PIN_DRV_ENA         12   /* ativo em ALTO = driver habilitado; pull-up externo 4,7 kOhm no gate */
 #define DRV_ENA_ACTIVE_HIGH  1
 
+#define DRV_DIR_FORWARD_LEVEL 1  /* nivel de DIR para o sentido positivo (+); conferir o sentido na bancada */
+
 #define PIN_IN_REF          14   /* sensor óptico de referência */
 #define PIN_IN_LIMIT_MIN    15   /* NF: nível baixo = fechado = OK */
 #define PIN_IN_LIMIT_MAX    16   /* NF */

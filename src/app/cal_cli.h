@@ -32,10 +32,14 @@ typedef struct {
     int32_t  zero_raw;
     cli_capture_kind_t kind;
     lc_capture_t cap;
+    /* gancho para comandos extras (bancada): recebe os tokens; devolve true se tratou */
+    bool (*ext_fn)(void *ctx, int argc, char **argv);
+    void *ext_ctx;
 } cal_cli_t;
 
 void cal_cli_init(cal_cli_t *c, load_cell_t *lc, cal_store_t *store);
 void cal_cli_set_state(cal_cli_t *c, machine_state_t s);
+void cal_cli_set_ext(cal_cli_t *c, bool (*fn)(void *, int, char **), void *ctx);
 void cal_cli_char(cal_cli_t *c, char ch);          /* alimentar com cada caractere recebido */
 void cal_cli_on_raw(cal_cli_t *c, int32_t raw);    /* cada amostra bruta, para a captura em andamento */
 void cal_cli_tick(cal_cli_t *c);                   /* a cada ciclo: aborta a captura se o módulo sumiu */

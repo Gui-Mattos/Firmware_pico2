@@ -3,7 +3,7 @@
 Firmware do nó de tempo real (Raspberry Pi Pico 2 / RP2350) do sistema embarcado para ensaios de tração em papel e cartão
 (ABNT NBR NM ISO 1924-2). TCC, Poli-USP. Plano completo: `Notes/Firmware/Firmware_plano-arquitetura_v0.4.md` no vault de documentação.
 
-Estado: **v0.2.0**: leitura da célula de carga (HX711 por PIO), calibração e armazenamento em flash. Passa nos testes de PC. O driver PIO e a flash ainda não foram testados na bancada.
+Estado: **v0.3.0**: gerador de pulsos de passo por PIO (anel de 128 períodos, rampa trapezoidal), comandos e medidor de pulsos de bancada (desligados por padrão). Passa nos testes de PC; os drivers novos ainda não foram compilados nem testados na bancada. Leitura da célula (v0.2.0) validada na bancada.
 
 ## Camadas (cada uma só chama a de baixo)
 ```
@@ -30,7 +30,7 @@ tests/                testes de PC dos serviços e da aplicação (mesmos .c do 
 - Trabalho com Claude Code: leia `CLAUDE.md`.
 
 ## Próximos passos (plano, Seção 12)
-2. HX711 por PIO, filtros e calibração. 3. Gerador de passos por PIO. 4. Entradas e segurança. 5. Sequenciador. 6. Modbus mestre. 7. Persistência, diagnóstico, watchdog. 8. Ensaios.
+2. HX711 por PIO, filtros e calibração (feito). 3. Gerador de passos por PIO (v0.3.0, falta a bancada). 4. Entradas e segurança. 5. Sequenciador. 6. Modbus mestre. 7. Persistência, diagnóstico, watchdog. 8. Ensaios.
 
 ## Repositórios relacionados
 Documentação (monografia, memorial, cronograma, vault) e software da RPi 4 (`Software_RPi4_teste`) são repositórios separados.

@@ -101,6 +101,12 @@ void cal_cli_init(cal_cli_t *c, load_cell_t *lc, cal_store_t *store)
     c->state = ST_INIT;
 }
 
+void cal_cli_set_ext(cal_cli_t *c, bool (*fn)(void *, int, char **), void *ctx)
+{
+    c->ext_fn = fn;
+    c->ext_ctx = ctx;
+}
+
 void cal_cli_set_state(cal_cli_t *c, machine_state_t s)
 {
     c->state = s;
@@ -318,6 +324,8 @@ static void run_line(cal_cli_t *c, char *line)
         } else {
             cmd_help();
         }
+    } else if (c->ext_fn != 0 && c->ext_fn(c->ext_ctx, (int)n, tok)) {
+        /* tratado pelo gancho (comandos de bancada) */
     } else {
         cmd_help();
     }

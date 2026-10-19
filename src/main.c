@@ -1,7 +1,8 @@
 /*
  * tracao-fw: firmware do nó de tempo real (Raspberry Pi Pico 2 / RP2350).
- * v0.2: laço de 1 ms, LED de vida, log por USB, célula de carga (HX711 por PIO) e calibração por comandos USB.
- * Ainda sem movimento. A sobrecarga ainda não está ligada à máquina de estados.
+ * v0.3: laço de 1 ms, LED de vida, log por USB, célula de carga (HX711 por PIO), calibração por comandos USB
+ * e gerador de pulsos de passo (PIO1). O movimento só é comandado pelos comandos de bancada
+ * (config/bench_config.h, desligados por padrão). A sobrecarga ainda não está ligada à máquina de estados.
  * Passos seguintes: Seção 12 do plano de arquitetura.
  */
 #include <inttypes.h>
@@ -16,6 +17,13 @@
 #include "load_cell.h"
 #include "hal_time.h"
 #include "machine_fsm.h"
+#include "bench_config.h"
+#include "hal_stepper.h"
+#include "stepper_ctl.h"
+#if TRACAO_BENCH_COMMANDS
+#include "bench_cli.h"
+#include "hal_pulse_meter.h"
+#endif
 
 #define TICK_US          1000u
 #define HEARTBEAT_TICKS  500u
@@ -34,6 +42,10 @@ static void print_identity(void)
 static load_cell_t g_lc;
 static cal_store_t g_store;
 static cal_cli_t   g_cli;
+static stepper_ctl_t g_mv;
+#if TRACAO_BENCH_COMMANDS
+static bench_cli_t g_bench;
+#endif
 
 static void load_saved_settings(void)
 {
@@ -63,6 +75,15 @@ int main(void)
     cal_cli_init(&g_cli, &g_lc, &g_store);
     load_saved_settings();
 
+    hal_stepper_init();
+    stepper_ctl_init(&g_mv);
+#if TRACAO_BENCH_COMMANDS
+    hal_pulse_meter_init();
+    bench_cli_init(&g_bench, &g_mv);
+    cal_cli_set_ext(&g_cli, bench_cli_command, &g_bench);
+    hal_log("*** BANCADA: comandos mov/stop/pos/meter ativos (TRACAO_BENCH_COMMANDS=1) ***\n");
+#endif
+
     machine_state_t state = ST_INIT;
     machine_inputs_t in = { .selftest_ok = true };
     state = machine_step(state, &in).state;
@@ -86,8 +107,14 @@ int main(void)
             cal_cli_on_raw(&g_cli, lc_sign_extend24(word));
         }
         (void)lc_check(&g_lc, hal_time_us());
-        cal_cli_set_state(&g_cli, state);
+        stepper_ctl_tick(&g_mv);
+        /* durante o movimento a flash não pode ser apagada (trava o processador): o cal_cli vê ST_TEST */
+        cal_cli_set_state(&g_cli, stepper_ctl_busy(&g_mv) ? ST_TEST : state);
         cal_cli_tick(&g_cli);
+#if TRACAO_BENCH_COMMANDS
+        bench_cli_set_state(&g_bench, state);
+        bench_cli_tick(&g_bench);
+#endif
         for (uint32_t i = 0u; i < CLI_CHARS_PER_TICK; i++) {
             const int ch = hal_log_getchar();
             if (ch < 0) {
@@ -100,7 +127,7 @@ int main(void)
             led = !led;
             hal_led_set(led);
             if ((ticks % (HEARTBEAT_TICKS * IDENTITY_HEARTBEATS)) == 0u) {
-                print_identity();
+                //print_identity();
             }
             if (g_lc.has_counts && lc_force_valid(&g_lc)) {
                 hal_log("t=%" PRIu32 " ms estado=%d hx711=%d bruto=%ld F=%.3f kgf\n", ticks, (int)state, (int)g_lc.status,

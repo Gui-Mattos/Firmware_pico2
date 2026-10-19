@@ -2,6 +2,8 @@
 add_library(fw_app STATIC
     machine_fsm.c
     cal_cli.c
+    stepper_ctl.c
+    bench_cli.c
 )
 target_include_directories(fw_app PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}

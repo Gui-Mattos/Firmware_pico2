@@ -48,4 +48,13 @@
 #define CAL_MAX_SPREAD_COUNTS    2000     /* máx-mín dentro da captura (estabilidade) */
 #define CAL_MIN_SPAN_COUNTS      10000    /* resposta mínima entre zero e massa */
 
+/* --- Gerador de passos (v0.3.0; aceleração e partida provisórias, a medir na bancada) --- */
+#define STEP_PERIOD_MIN_US         (STEP_PULSE_HIGH_US + STEP_PULSE_LOW_MIN_US)   /* 10 us: 5 alto + 5 baixo */
+#define STEP_START_HZ              50u      /* frequência de partida da rampa */
+#define STEP_MIN_HZ                16u      /* abaixo disso o período não cabe no acumulador (62,5 ms) */
+#define STEP_ACCEL_DEFAULT_STEPS_S2 (10u * STEPS_PER_MM)   /* 10 mm/s^2 = 12800 passos/s^2 */
+#define STEP_RING_SIZE             128u     /* anel de períodos (potência de 2): ~20 ms a 6,4 kHz, ~300 ms a 427 Hz */
+#define STEP_PIO_OVERHEAD_US       9u       /* ciclos fixos do programa PIO (5 alto + 1 + 1 + 1 + 1); ver stepgen.pio */
+#define RETURN_SPEED_MM_MIN_X100   30000u   /* retorno: 300 mm/min = 6,4 kHz */
+
 #endif

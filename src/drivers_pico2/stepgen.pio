@@ -1,0 +1,16 @@
+; Gerador de pulsos de STEP por PIO (Pico 2). Relogio da PIO: 1 MHz (1 ciclo = 1 us).
+; Cada palavra da FIFO e (periodo desejado em us) - 9. STEP e o side-set (alto = pulso ativo no MOSFET).
+; Pulso: 5 ciclos em alto. Baixo: pull + mov + (x+1) do laco + irq = x + 4 ciclos (minimo 5 us com x >= 1).
+; Periodo total = 1 (pull) + 5 (nop) + 1 (mov) + (x+1) (laco) + 1 (irq) = x + 9 ciclos.
+; Veja STEP_PIO_OVERHEAD_US em machine_config.h.
+; Sem palavra na FIFO o PIO espera em "pull block" com STEP baixo (TXSTALL indica a falta de periodo).
+.program stepgen
+.side_set 1
+.wrap_target
+    pull block          side 0          ; proximo periodo (bloqueia com STEP baixo)
+    nop                 side 1 [4]      ; STEP alto por 5 us
+    mov x, osr          side 0          ; x = periodo - 9
+low:
+    jmp x-- low         side 0          ; espera x+1 ciclos
+    irq nowait 0        side 0          ; fim do passo: a CPU conta a posicao e reabastece a FIFO
+.wrap

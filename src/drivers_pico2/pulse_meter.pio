@@ -1,0 +1,25 @@
+; Medidor de pulsos (apenas bancada): mede a largura em alto e a duracao em baixo de cada pulso no pino STEP,
+; sem osciloscopio. Relogio de 50 MHz (20 ns); cada contagem usa 2 ciclos = 40 ns.
+; O pino e lido por IN/JMP PIN; NAO se chama pio_gpio_init neste PIO (o pino pertence ao PIO1 do gerador).
+; Para cada pulso entrega duas palavras: contagem em alto e contagem em baixo.
+.program pulse_meter
+    wait 0 pin 0                    ; so no inicio: espera nivel baixo
+    wait 1 pin 0                    ; borda de subida do primeiro pulso
+.wrap_target
+    mov x, ~null                    ; x = 0xFFFFFFFF (a partir daqui o laco comeca ja em alto)
+high_loop:
+    jmp pin high_dec                ; pino alto: conta
+    jmp high_done                   ; pino baixo: fim do alto
+high_dec:
+    jmp x-- high_loop               ; 2 ciclos por contagem
+high_done:
+    mov isr, ~x
+    push noblock                    ; contagem em alto
+    mov x, ~null
+low_loop:
+    jmp pin low_done                ; pino voltou a alto: fim do baixo
+    jmp x-- low_loop                ; 2 ciclos por contagem
+low_done:
+    mov isr, ~x
+    push noblock                    ; contagem em baixo
+.wrap
