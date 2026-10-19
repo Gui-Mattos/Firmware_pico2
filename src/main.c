@@ -1,6 +1,6 @@
 /*
  * tracao-fw: firmware do nó de tempo real (Raspberry Pi Pico 2 / RP2350).
- * v0.4: laço de 1 ms, LED de vida, log por USB, célula de carga (HX711 por PIO), calibração por comandos USB,
+ * v0.5: sequenciador (referenciar, fixar, ensaiar, retornar) sob a máquina de estados. v0.4: laço de 1 ms, LED de vida, log por USB, célula de carga (HX711 por PIO), calibração por comandos USB,
  * gerador de pulsos de passo (PIO1), entradas (referência, limites, emergência) e segurança com falhas travadas.
  * A máquina de estados roda a cada ciclo; falha crítica para os pulsos na hora. O movimento só é comandado pelos
  * comandos de bancada (config/bench_config.h, desligados por padrão).
@@ -20,10 +20,10 @@
 #include "machine_fsm.h"
 #include "bench_config.h"
 #include "hal_stepper.h"
-#include "stepper_ctl.h"
-#include "inputs_ctl.h"
 #include "hal_inputs.h"
+#include "hal_grips.h"
 #include "safety.h"
+#include "supervisor.h"
 #if TRACAO_BENCH_COMMANDS
 #include "bench_cli.h"
 #include "hal_pulse_meter.h"
@@ -46,9 +46,8 @@ static void print_identity(void)
 static load_cell_t g_lc;
 static cal_store_t g_store;
 static cal_cli_t   g_cli;
-static stepper_ctl_t g_mv;
-static inputs_ctl_t g_in;
-static safety_t g_sf;
+static supervisor_t g_sup;
+static float g_force_n;   /* última força filtrada */
 #if TRACAO_BENCH_COMMANDS
 static bench_cli_t g_bench;
 #endif
@@ -82,21 +81,17 @@ int main(void)
     load_saved_settings();
 
     hal_stepper_init();
-    stepper_ctl_init(&g_mv);
+    hal_grips_init();
     hal_inputs_init();
-    inputs_ctl_init(&g_in);
-    safety_init(&g_sf);
+    sup_init(&g_sup);
 #if TRACAO_BENCH_COMMANDS
     hal_pulse_meter_init();
-    bench_cli_init(&g_bench, &g_mv, &g_sf, &g_in);
+    bench_cli_init(&g_bench, &g_sup.mv, &g_sup.sf, &g_sup.inp, &g_sup.sq);
     cal_cli_set_ext(&g_cli, bench_cli_command, &g_bench);
-    hal_log("*** BANCADA: comandos mov/stop/pos/meter ativos (TRACAO_BENCH_COMMANDS=1) ***\n");
+    hal_log("*** BANCADA: comandos mov/stop/pos/meter/ref/clamp/test ativos (TRACAO_BENCH_COMMANDS=1) ***\n");
 #endif
 
-    machine_state_t state = ST_INIT;
-    mv_state_t prev_mv = MV_IDLE;
-    machine_cmd_t cmd = CMD_NONE;
-    hal_log("estado inicial: %d\n", (int)state);
+    hal_log("estado inicial: %d\n", (int)g_sup.state);
 
     uint64_t next_tick = hal_time_us() + TICK_US;
     uint32_t ticks = 0u;
@@ -110,51 +105,66 @@ int main(void)
         ticks++;
 
         uint32_t word;
+        bool new_sample = false;
+        uint64_t sample_t = 0u;
         while (hal_hx711_read(&word)) {          /* o HX711 entrega ~1 amostra a cada 12,5 ms */
             lc_sample_t s;
-            (void)lc_push(&g_lc, hal_time_us(), word, &s);
+            if (lc_push(&g_lc, hal_time_us(), word, &s) && s.has_force) {
+                g_force_n = s.force_n;
+                new_sample = true;
+                sample_t = s.t_us;
+            }
             cal_cli_on_raw(&g_cli, lc_sign_extend24(word));
             /* sobrecarga: força da amostra BRUTA, sem filtro (2 seguidas acima do limite) */
-            safety_force_sample(&g_sf, lc_raw_force_n(&g_lc, lc_sign_extend24(word)),
+            safety_force_sample(&g_sup.sf, lc_raw_force_n(&g_lc, lc_sign_extend24(word)),
                                 lc_force_valid(&g_lc) ? lc_overload_limit_n(&g_lc) : 0.0f);
         }
         (void)lc_check(&g_lc, hal_time_us());
-        stepper_ctl_tick(&g_mv);
 
-        /* entradas e segurança: a falha crítica para os pulsos NESTE ciclo */
-        inputs_ctl_tick(&g_in, hal_inputs_read());
-        safety_inputs_t si = g_in.safety;
-        si.underflow = (g_mv.state == MV_UNDERFLOW) && (prev_mv != MV_UNDERFLOW);
-        prev_mv = g_mv.state;
-        const uint32_t fresh = safety_update(&g_sf, &si);
-        if (fresh != 0u) {
-            stepper_ctl_stop(&g_mv);
-            for (uint32_t bit = 1u; bit <= SAFE_F_UNDERFLOW; bit <<= 1) {
-                if ((fresh & bit) != 0u) {
+        sup_env_t env = {
+            .now_ms = ticks,
+            .raw = hal_inputs_read(),
+            .force_valid = lc_force_valid(&g_lc) && g_lc.status == LC_OK,
+            .force_n = g_force_n,
+            .new_sample = new_sample,
+            .sample_t_us = sample_t,
+            .sample_id_ok = true,       /* identificação da amostra chega com o Modbus (passo seguinte) */
+            .cmd = CMD_NONE,
+        };
+#if TRACAO_BENCH_COMMANDS
+        env.cmd = bench_cli_take_cmd(&g_bench);
+#endif
+        sup_tick(&g_sup, &env);
+
+        if (g_sup.fresh != 0u) {
+            for (uint32_t bit = 1u; bit <= SAFE_F_NO_SAMPLE; bit <<= 1) {
+                if ((g_sup.fresh & bit) != 0u) {
                     hal_log("FALHA: %s\n", safety_fault_name(bit));
                 }
             }
         }
-#if TRACAO_BENCH_COMMANDS
-        cmd = bench_cli_take_cmd(&g_bench);
-#endif
-        machine_inputs_t in = { .cmd = cmd, .selftest_ok = true, .limits_ok = !(si.limit_min || si.limit_max) };
-        if (cmd == CMD_ACK) {
-            in.fault_cleared = safety_try_ack(&g_sf, &si);
-            hal_log(in.fault_cleared ? "falha reconhecida\n" : "reconhecimento recusado: a causa ainda esta presente\n");
+        if (env.cmd == CMD_ACK) {
+            hal_log(g_sup.ack == 1 ? "falha reconhecida\n" : "reconhecimento recusado: a causa ainda esta presente\n");
         }
-        in.critical_fault = safety_critical(&g_sf);
-        const machine_out_t mo = machine_step(state, &in);
-        if (mo.state != state) {
-            hal_log("estado %d -> %d\n", (int)state, (int)mo.state);
+        if (env.cmd != CMD_NONE && env.cmd != CMD_ACK) {
+            hal_log("comando %d: %s\n", (int)env.cmd, g_sup.cmd_result == RES_ACCEPTED ? "aceito" : "RECUSADO neste estado");
         }
-        state = mo.state;
-        if ((mo.actions & ACT_STOP_PULSES) != 0u) {
-            stepper_ctl_stop(&g_mv);
+        const machine_state_t state = g_sup.state;
+        if (state != g_sup.prev_state) {
+            hal_log("estado %d -> %d\n", (int)g_sup.prev_state, (int)state);
+            if (g_sup.prev_state == ST_TEST && state == ST_DONE) {
+                const seq_result_t *r = &g_sup.sq.result;
+                hal_log("ENSAIO CONCLUIDO: %s, Fmax %.3f N (%.3f kgf), em %.3f mm, queda em %.3f mm, curso %.3f mm\n",
+                        r->end == END_RUPTURE ? "ruptura" : "curso maximo (sem ruptura)", (double)r->fmax_n,
+                        (double)(r->fmax_n / 9.80665f), (double)r->pos_fmax_mm, (double)r->pos_drop_mm,
+                        (double)r->travel_mm);
+            }
+            if (g_sup.sq.err != 0 && state == ST_FAULT) {
+                hal_log("motivo: %s\n", g_sup.sq.err);
+            }
         }
-        cmd = CMD_NONE;
         /* durante o movimento a flash não pode ser apagada (trava o processador): o cal_cli vê ST_TEST */
-        cal_cli_set_state(&g_cli, stepper_ctl_busy(&g_mv) ? ST_TEST : state);
+        cal_cli_set_state(&g_cli, stepper_ctl_busy(&g_sup.mv) ? ST_TEST : state);
         cal_cli_tick(&g_cli);
 #if TRACAO_BENCH_COMMANDS
         bench_cli_set_state(&g_bench, state);
@@ -175,10 +185,10 @@ int main(void)
                 //print_identity();
             }
             if (g_lc.has_counts && lc_force_valid(&g_lc)) {
-                hal_log("t=%" PRIu32 " ms estado=%d hx711=%d bruto=%ld F=%.3f kgf\n", ticks, (int)state, (int)g_lc.status,
+                hal_log("t=%" PRIu32 " ms estado=%d hx711=%d bruto=%ld F=%.3f kgf\n", ticks, (int)g_sup.state, (int)g_lc.status,
                         (long)g_lc.last_raw, (double)lc_force_kgf_from_counts(&g_lc, g_lc.last_counts));
             } else {
-                hal_log("t=%" PRIu32 " ms estado=%d hx711=%d bruto=%ld\n", ticks, (int)state, (int)g_lc.status,
+                hal_log("t=%" PRIu32 " ms estado=%d hx711=%d bruto=%ld\n", ticks, (int)g_sup.state, (int)g_lc.status,
                         (long)g_lc.last_raw);
             }
         }

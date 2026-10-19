@@ -3,7 +3,7 @@
 Firmware do nó de tempo real (Raspberry Pi Pico 2 / RP2350) do sistema embarcado para ensaios de tração em papel e cartão
 (ABNT NBR NM ISO 1924-2). TCC, Poli-USP. Plano completo: `Notes/Firmware/Firmware_plano-arquitetura_v0.4.md` no vault de documentação.
 
-Estado: **v0.4.0**: entradas (referência, limites, emergência) e segurança com falhas travadas; JOG restrito em falha. Antes (v0.3.0): gerador de pulsos de passo por PIO (anel de 128 períodos, rampa trapezoidal), comandos e medidor de pulsos de bancada (desligados por padrão). Passa nos testes de PC; os drivers novos ainda não foram compilados nem testados na bancada. Leitura da célula (v0.2.0) validada na bancada.
+Estado: **v0.5.0**: sequenciador (referenciar, fixar, ensaiar, retornar) com garras simuladas por LED em GP18. Antes (v0.4.0): entradas (referência, limites, emergência) e segurança com falhas travadas; JOG restrito em falha. Antes (v0.3.0): gerador de pulsos de passo por PIO (anel de 128 períodos, rampa trapezoidal), comandos e medidor de pulsos de bancada (desligados por padrão). Passa nos testes de PC; os drivers novos ainda não foram compilados nem testados na bancada. Leitura da célula (v0.2.0) validada na bancada.
 
 ## Camadas (cada uma só chama a de baixo)
 ```

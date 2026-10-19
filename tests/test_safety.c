@@ -2,7 +2,7 @@
 #include "safety.h"
 #include "machine_config.h"
 
-static safety_inputs_t none(void) { safety_inputs_t i = { false, false, false, false }; return i; }
+static safety_inputs_t none(void) { safety_inputs_t i = { false, false, false, false, false }; return i; }
 
 static void test_no_fault_by_default(void)
 {
@@ -103,8 +103,8 @@ static void test_overload_jog_only_relieves(void)
 
 static void test_fault_names(void)
 {
-    const uint32_t b[5] = { SAFE_F_LIMIT_MIN, SAFE_F_LIMIT_MAX, SAFE_F_ESTOP, SAFE_F_OVERLOAD, SAFE_F_UNDERFLOW };
-    for (int k = 0; k < 5; k++) { CHECK(safety_fault_name(b[k])[0] != '?'); }
+    const uint32_t b[6] = { SAFE_F_LIMIT_MIN, SAFE_F_LIMIT_MAX, SAFE_F_ESTOP, SAFE_F_OVERLOAD, SAFE_F_UNDERFLOW, SAFE_F_NO_SAMPLE };
+    for (int k = 0; k < 6; k++) { CHECK(safety_fault_name(b[k])[0] != '?'); }
     CHECK(safety_fault_name(1u << 9)[0] == '?');
 }
 

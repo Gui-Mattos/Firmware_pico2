@@ -69,4 +69,26 @@
 #define DIR_POSITIVE_INCREASES_FORCE 1
 /* O limite mínimo fica no lado negativo do curso e o máximo no lado positivo (suposição a confirmar). */
 
+/* --- v0.5.0: sequenciador (valores iniciais PROPOSTOS; validar na bancada e com amostras reais) --- */
+/* Referenciamento (decisão do usuário, 19/10/2026): busca no sentido + a 300 mm/min até o sensor; recua devagar
+ * até soltar o sensor e mais REF_CLEAR; volta a 60 mm/min até o sensor; zera a coordenada nesse ponto. */
+#define REF_SEARCH_MM_MIN_X100   30000u   /* 300 mm/min */
+#define REF_SLOW_MM_MIN_X100      6000u   /* 60 mm/min */
+#define REF_SEARCH_MAX_MM         500u    /* sem achar o sensor até aqui: falha */
+#define REF_BACKOFF_MAX_MM         20u    /* sem soltar o sensor até aqui: falha */
+#define REF_CLEAR_MM_X100         100u    /* 1,00 mm além do ponto em que o sensor soltou */
+#define REF_APPROACH_MAX_MM        25u
+/* Posição de PRONTO/repouso em relação ao sensor (mm x100, com sinal). 0 = fica no sensor. O plano cita 180 mm entre
+ * garras: definir quando a geometria da máquina for conhecida. */
+#define READY_POS_MM_X100          0
+#define SEQ_POS_TOL_STEPS          3
+/* Fixação e ensaio */
+#define ZERO_TOL_N                 0.5f   /* força em repouso aceita para fixar */
+#define GRIPS_SETTLE_MS            500u   /* sem pressostato: tempo para as garras fecharem */
+#define PRELOAD_MIN_N             -1.0f   /* faixa de pré-carga depois de fixar */
+#define PRELOAD_MAX_N              2.0f
+#define TEST_SPEED_MM_MIN_X100     2000u  /* 20 mm/min */
+#define TEST_MAX_TRAVEL_MM         30u    /* curso máximo do ensaio; sem ruptura = resultado inválido */
+#define NO_SAMPLE_MM               20u    /* deslocamento com força abaixo do mínimo: amostra ausente (FALHA) */
+
 #endif

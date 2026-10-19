@@ -71,7 +71,8 @@ bool bench_parse_speed(const char *s, bool *is_hz, uint32_t *value_x100)
 
 static void usage(void)
 {
-    hal_log("bancada: mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos | meter\n");
+    hal_log("bancada: mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos | meter | in | st | ack | ena 0|1\n");
+    hal_log("         ref | clamp | test | abort | return\n");
 }
 
 static const char *mv_name(mv_state_t s)
@@ -154,7 +155,7 @@ static void cmd_in(bench_cli_t *b)
         return;
     }
     hal_log("falhas travadas:");
-    for (uint32_t bit = 1u; bit <= SAFE_F_UNDERFLOW; bit <<= 1) {
+    for (uint32_t bit = 1u; bit <= SAFE_F_NO_SAMPLE; bit <<= 1) {
         if ((b->sf->latched & bit) != 0u) {
             hal_log(" [%s]", safety_fault_name(bit));
         }
@@ -191,6 +192,20 @@ static void cmd_meter(bench_cli_t *b)
     hal_log("  contagem %s; largura 5 us +-0,4 %s\n", count_ok ? "OK" : "DIFERENTE", width_ok ? "OK" : "FORA");
 }
 
+static void cmd_st(bench_cli_t *b)
+{
+    hal_log("estado %d", (int)b->state);
+    if (b->sq != 0) {
+        hal_log(", fase [%s], %s, posicao %.3f mm do zero, garras %s", seq_phase_name(b->sq->phase),
+                b->sq->referenced ? "referenciado" : "NAO referenciado", (double)seq_position_mm(b->sq),
+                b->sq->grips_closed ? "FECHADAS" : "abertas");
+        if (b->sq->err != 0) {
+            hal_log(", erro: %s", b->sq->err);
+        }
+    }
+    hal_log("\n");
+}
+
 bool bench_cli_command(void *ctx, int argc, char **argv)
 {
     bench_cli_t *b = (bench_cli_t *)ctx;
@@ -206,9 +221,32 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
         cmd_meter(b);
     } else if (strcmp(argv[0], "in") == 0) {
         cmd_in(b);
+    } else if (strcmp(argv[0], "ena") == 0) {
+        if (argc < 2 || (strcmp(argv[1], "0") != 0 && strcmp(argv[1], "1") != 0)) {
+            hal_log("uso: ena 0 | ena 1  (nivel de GP12: 1 = alto = transistor ligado)\n");
+        } else if (stepper_ctl_busy(b->mv)) {
+            hal_log("recusado: motor em movimento\n");
+        } else {
+            const bool lvl = (argv[1][0] == '1');
+            hal_stepper_set_enable_level(lvl);
+            hal_log("GP12 (ENA) = %s: transistor %s. Veja se o eixo ficou %s\n", lvl ? "ALTO" : "BAIXO",
+                    lvl ? "ligado (ENA conduzindo)" : "desligado (ENA aberto)", "livre ou preso");
+        }
     } else if (strcmp(argv[0], "ack") == 0) {
         b->pending = CMD_ACK;
         hal_log("reconhecimento pedido\n");
+    } else if (strcmp(argv[0], "ref") == 0) {
+        b->pending = CMD_REF;
+    } else if (strcmp(argv[0], "clamp") == 0) {
+        b->pending = CMD_CLAMP;
+    } else if (strcmp(argv[0], "test") == 0) {
+        b->pending = CMD_TEST;
+    } else if (strcmp(argv[0], "abort") == 0) {
+        b->pending = CMD_ABORT;
+    } else if (strcmp(argv[0], "return") == 0) {
+        b->pending = CMD_RETURN;
+    } else if (strcmp(argv[0], "st") == 0) {
+        cmd_st(b);
     } else {
         return false;
     }
@@ -222,12 +260,13 @@ machine_cmd_t bench_cli_take_cmd(bench_cli_t *b)
     return c;
 }
 
-void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp)
+void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp, const sequencer_t *sq)
 {
     memset(b, 0, sizeof(*b));
     b->mv = mv;
     b->sf = sf;
     b->inp = inp;
+    b->sq = sq;
     b->state = ST_INIT;
     b->last = MV_IDLE;
 }

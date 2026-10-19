@@ -10,6 +10,7 @@
 
 void hal_stepper_init(void);                    /* STEP baixo, DIR baixo, ENA habilitado (sem glitch) */
 void hal_stepper_set_enable(bool enabled);      /* só por comando explícito (manutenção) */
+void hal_stepper_set_enable_level(bool level);  /* nível elétrico bruto de GP12 (teste de polaridade do ENA, bancada) */
 
 /* Prepara um movimento: só com o motor parado. Fixa o sentido, zera os contadores do movimento e esvazia o anel.
  * false se já houver movimento. */

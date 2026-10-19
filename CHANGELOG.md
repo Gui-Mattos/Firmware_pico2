@@ -2,6 +2,18 @@
 
 Formato: uma seção por versão (tag do git). v0.x = desenvolvimento antes da primeira versão funcional completa (v1.0).
 
+## v0.5.0 (2026-10-19)
+- **Sequenciador** (`app/sequencer`) e **supervisor** (`app/supervisor`, o ciclo de 1 ms tirado do `main` para ser testável no PC). A máquina de estados continua pura; o sequenciador executa as ações dela com o motor e as garras e devolve os eventos (referência feita/falhou, garras fechadas, zero e pré-carga OK, fim do ensaio, chegada ao repouso).
+- **Referenciamento** (decisão do usuário): sentido + a 300 mm/min até o sensor; recua a 60 mm/min até soltar o sensor e mais 1,00 mm; volta a 60 mm/min até o sensor; a posição em que o sensor fecha é o ZERO. Se já estiver sobre o sensor, só recua. Falha (vira FALHA, ACK leva a NAO_REF): sensor não achado em 500 mm, não soltou em 20 mm, não achado na aproximação de 25 mm, ou movimento recusado.
+- **Fixar**: exige força em zero (|F| <= 0,5 N), identificação da amostra OK e energiza a válvula (**GP18, pino 24**, alto = fechadas). Ensaio exige 500 ms depois do fechamento e pré-carga entre -1,0 e +2,0 N.
+- **Ensaio**: 20 mm/min no sentido que aumenta a força, curso máximo 30 mm. Critério de ruptura inalterado (queda a 90 % do máximo por 2 s contínuos). Registra Fmax, deslocamento no máximo, deslocamento no início da queda e curso total (log `ENSAIO CONCLUIDO`). Sem ruptura até o curso máximo: DONE com `END_MAX_TRAVEL`.
+- **Amostra ausente**: 20 mm de deslocamento sem a força passar de 1 N é falha crítica nova (`SAFE_F_NO_SAMPLE`); os pulsos param e as garras ficam como estão.
+- **Retorno**: 300 mm/min até zero + `READY_POS_MM_X100` (padrão 0 = no sensor); ao chegar abre as garras. Abortar o retorno só para o motor (D13).
+- `hal_grips` / `drivers_pico2/grips_pico.c`: saída GP18, nível baixo antes de virar saída (sem pulso ao ligar).
+- Bancada (`TRACAO_BENCH_COMMANDS 1`): comandos `ref`, `clamp`, `test`, `abort`, `return` e `st` (estado, fase, posição em mm a partir do zero, garras).
+- Testes de PC: 16 executáveis. Novo `sequencer` (mundo simulado com sensor, limites e célula: referência normal/repetida/sobre o sensor/sem sensor/limite na busca, aborto, pré-condições de fixar, ensaio com ruptura e retorno, aborto no ensaio e no retorno, amostra ausente, curso máximo, emergência no ensaio). 9 mutações plantadas, todas pegas.
+- **Atenção:** `READY_POS_MM_X100` = 0 até definirmos a geometria (o plano cita 180 mm entre garras); todos os números do sequenciador são propostas iniciais em `machine_config.h`. Sentido do ensaio = `DIR_POSITIVE_INCREASES_FORCE` (suposição). Parada imediata a 300 mm/min na busca do sensor: se o motor perder passo, a segunda aproximação a 60 mm/min não é afetada (define o zero). Polaridade do ENA ainda provisória (`DRV_ENA_ACTIVE_HIGH 0`). Não testado no hardware.
+
 ## v0.4.0 (2026-10-19)
 - **Entradas** (`app/inputs_ctl`, `hal_inputs`, `drivers_pico2/inputs_pico.c`): referência GP14, limite mínimo GP15, limite máximo GP16 e monitor de emergência GP17, todos ligados ao GND com pull-up interno. Limites e emergência são NF: fechado = baixo = OK; aberto ou fio rompido = alto = acionado. Referência: nível baixo = detectado (botão ou sensor NPN). Polaridades e tempos em `machine_config.h`.
 - Filtro de contato (`services/debounce`): 5 ms (limites e referência) e 2 ms (emergência), por leitura a cada 1 ms. A primeira leitura depois do boot é adotada sem filtro: limite aberto no boot já vira falha e entrada fechada não gera falha falsa.

@@ -93,6 +93,11 @@ void hal_stepper_set_enable(bool enabled)
     gpio_put(PIN_DRV_ENA, enabled ? DRV_ENA_ACTIVE_HIGH : !DRV_ENA_ACTIVE_HIGH);
 }
 
+void hal_stepper_set_enable_level(bool level)
+{
+    gpio_put(PIN_DRV_ENA, level);
+}
+
 static bool idle_internal(void)
 {
     return ring_count(&g_ring) == 0u && pio_sm_is_tx_fifo_empty(STEP_PIO, STEP_SM)

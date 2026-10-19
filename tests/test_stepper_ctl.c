@@ -6,6 +6,7 @@
 
 /* HAL falso que imita a PIO: anel + FIFO de 8, IRQ de fim de pulso reabastece a FIFO, TXSTALL se faltar período */
 #define FIFO_DEPTH 8u
+static bool g_ena_level; static int g_ena_calls;
 static period_ring_t g_ring;
 static uint32_t g_fifo[FIFO_DEPTH]; static uint32_t g_fn;
 static bool g_running, g_stall, g_fwd, g_begun;
@@ -16,6 +17,7 @@ static void topup(void) { uint32_t v; while (g_fn < FIFO_DEPTH && ring_pop(&g_ri
 
 void hal_stepper_init(void) { ring_init(&g_ring); g_fn = 0; g_running = false; }
 void hal_stepper_set_enable(bool e) { (void)e; }
+void hal_stepper_set_enable_level(bool l) { g_ena_level = l; g_ena_calls++; }
 bool hal_stepper_begin(bool fwd)
 {
     if (g_running) { return false; }

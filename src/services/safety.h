@@ -13,7 +13,8 @@ enum {
     SAFE_F_LIMIT_MAX = 1u << 1,
     SAFE_F_ESTOP     = 1u << 2,
     SAFE_F_OVERLOAD  = 1u << 3,
-    SAFE_F_UNDERFLOW = 1u << 4    /* evento: o gerador de passos ficou sem período */
+    SAFE_F_UNDERFLOW = 1u << 4,   /* evento: o gerador de passos ficou sem período */
+    SAFE_F_NO_SAMPLE = 1u << 5    /* evento: deslocamento grande sem força (amostra ausente) */
 };
 
 typedef struct {
@@ -21,6 +22,7 @@ typedef struct {
     bool limit_max;
     bool estop;
     bool underflow;      /* true só no ciclo em que o evento ocorreu */
+    bool no_sample;      /* idem */
 } safety_inputs_t;
 
 typedef struct {

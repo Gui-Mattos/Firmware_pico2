@@ -24,10 +24,12 @@ void hal_log_init(void) {}
 int hal_log_getchar(void) { return -1; }
 
 /* HAL falsos mínimos */
+static bool g_ena_level; static int g_ena_calls;
 static int g_begin_calls, g_stop_calls, g_meter_resets; static bool g_begin_ok = true;
 static pulse_stats_t g_stats; static int32_t g_pos; static uint32_t g_done_steps;
 void hal_stepper_init(void) {}
 void hal_stepper_set_enable(bool e) { (void)e; }
+void hal_stepper_set_enable_level(bool l) { g_ena_level = l; g_ena_calls++; }
 bool hal_stepper_begin(bool f) { (void)f; g_begin_calls++; return g_begin_ok; }
 bool hal_stepper_push(uint32_t p) { (void)p; return true; }
 uint32_t hal_stepper_free(void) { return 128; }
@@ -51,7 +53,7 @@ static void setup(cal_cli_t *c, load_cell_t *lc, cal_store_t *st, stepper_ctl_t 
     g_inp.safety.limit_min = g_inp.safety.limit_max = g_inp.safety.estop = false;
     lc_init(lc, 0); memset(st, 0, sizeof *st);
     cal_cli_init(c, lc, st);
-    stepper_ctl_init(mv); bench_cli_init(b, mv, &g_sf, &g_inp);
+    stepper_ctl_init(mv); bench_cli_init(b, mv, &g_sf, &g_inp, 0);
     cal_cli_set_ext(c, bench_cli_command, b);
     g_begin_calls = g_stop_calls = g_meter_resets = 0; g_begin_ok = true; g_pos = 0; g_done_steps = 0;
     memset(&g_stats, 0, sizeof g_stats);
@@ -146,6 +148,18 @@ static void test_safety_gating_and_in_ack(void)
     CHECK_EQ(bench_cli_take_cmd(&b), CMD_ACK); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
 }
 
+static void test_ena_command(void)
+{
+    cal_cli_t c; load_cell_t lc; cal_store_t st; stepper_ctl_t mv; bench_cli_t b; setup(&c, &lc, &st, &mv, &b);
+    g_ena_calls = 0;
+    send(&c, "ena 1"); CHECK_EQ(g_ena_calls, 1); CHECK(g_ena_level); CHECK(strstr(g_out, "ALTO") != 0);
+    send(&c, "ena 0"); CHECK_EQ(g_ena_calls, 2); CHECK(!g_ena_level); CHECK(strstr(g_out, "BAIXO") != 0);
+    send(&c, "ena 2"); CHECK_EQ(g_ena_calls, 2); CHECK(strstr(g_out, "uso: ena") != 0);
+    send(&c, "ena");   CHECK_EQ(g_ena_calls, 2);
+    send(&c, "mov 1000 400hz");
+    send(&c, "ena 1"); CHECK_EQ(g_ena_calls, 2); CHECK(strstr(g_out, "motor em movimento") != 0);
+}
+
 static void test_unknown_still_help(void)
 {
     cal_cli_t c; load_cell_t lc; cal_store_t st; stepper_ctl_t mv; bench_cli_t b; setup(&c, &lc, &st, &mv, &b);
@@ -155,6 +169,6 @@ static void test_unknown_still_help(void)
 
 int main(void)
 {
-    RUN(test_parsers); RUN(test_mov_ok); RUN(test_mov_rejections); RUN(test_pos_and_meter); RUN(test_safety_gating_and_in_ack); RUN(test_unknown_still_help);
+    RUN(test_parsers); RUN(test_mov_ok); RUN(test_mov_rejections); RUN(test_pos_and_meter); RUN(test_safety_gating_and_in_ack); RUN(test_ena_command); RUN(test_unknown_still_help);
     MU_DONE();
 }

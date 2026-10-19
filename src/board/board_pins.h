@@ -18,8 +18,10 @@
 
 #define PIN_DRV_STEP        10   /* PIO1 SM0, via MOSFET para PUL- do DM542 */
 #define PIN_DRV_DIR         11   /* via MOSFET */
-#define PIN_DRV_ENA         12   /* ativo em ALTO = driver habilitado; pull-up externo 4,7 kOhm no gate */
-#define DRV_ENA_ACTIVE_HIGH  1
+#define PIN_DRV_ENA         12   /* via BC547B (como STEP/DIR); coletor no ENA-, ENA+ no 5 V; pull-DOWN 4,7 kOhm base-GND */
+/* PROVISORIO (v0.4.1): pelo manual do DM542 em ligacao NPN, transistor LIGADO (GPIO alto) = ENA conduzindo = driver
+ * DESABILITADO; ENA aberto = habilitado. Entao nivel alto = desabilitado (ACTIVE_HIGH 0). A confirmar no teste `ena`. */
+#define DRV_ENA_ACTIVE_HIGH  0
 
 #define DRV_DIR_FORWARD_LEVEL 1  /* nivel de DIR para o sentido positivo (+); conferir o sentido na bancada */
 

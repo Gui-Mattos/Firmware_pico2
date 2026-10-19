@@ -36,6 +36,9 @@ uint32_t safety_update(safety_t *s, const safety_inputs_t *in)
     if (in->underflow) {
         now |= SAFE_F_UNDERFLOW;
     }
+    if (in->no_sample) {
+        now |= SAFE_F_NO_SAMPLE;
+    }
     const uint32_t fresh = now & ~s->latched;
     s->latched |= now;
     return fresh;
@@ -81,6 +84,7 @@ const char *safety_fault_name(uint32_t bit)
     case SAFE_F_ESTOP:     return "parada de emergencia";
     case SAFE_F_OVERLOAD:  return "sobrecarga da celula";
     case SAFE_F_UNDERFLOW: return "subfluxo do gerador de passos";
+    case SAFE_F_NO_SAMPLE: return "amostra ausente (sem forca no deslocamento)";
     default:               return "?";
     }
 }

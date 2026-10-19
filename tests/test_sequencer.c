@@ -1,0 +1,285 @@
+/* Sequenciador + supervisor + máquina de estados num MUNDO SIMULADO: sensor de referência, limites, amostra e célula de carga. */
+#include "minunit.h"
+#include "supervisor.h"
+#include "fake_stepper.h"
+#include "hal_grips.h"
+#include <math.h>
+#include <stdio.h>
+
+/* ---- mundo ---- */
+static supervisor_t U;
+static uint32_t now_ms;
+static uint64_t t_us;
+static int32_t S0;                 /* início da zona do sensor (passos) */
+static bool sensor_exists;
+static int32_t limit_max_pos, limit_min_pos;
+static float k_n_per_mm, f_break, contact_mm_pos_steps, f_base;
+static bool broken, specimen;
+static float g_force;
+static bool sample_id = true;
+static float f_override; static bool use_override;
+
+static void world_init(void)
+{
+    sup_init(&U);
+    hal_stepper_init(); hal_grips_init();
+    fs_pos = 0; now_ms = 0; t_us = 0;
+    S0 = 50 * (int32_t)STEPS_PER_MM; sensor_exists = true;
+    limit_max_pos = 400 * (int32_t)STEPS_PER_MM; limit_min_pos = -400 * (int32_t)STEPS_PER_MM;
+    k_n_per_mm = 2.0f; f_break = 40.0f; f_base = 0.0f; broken = false; specimen = false; sample_id = true;
+    use_override = false; g_force = 0.0f;
+    contact_mm_pos_steps = 0;
+}
+
+static float world_force(void)
+{
+    if (use_override) { return f_override; }
+    float f = f_base;
+    if (specimen && U.sq.grips_closed && !broken) {
+        const float mm = (float)(fs_pos - (int32_t)contact_mm_pos_steps) / (float)STEPS_PER_MM;
+        if (mm > 0.0f) { f += k_n_per_mm * mm; }
+        if (f >= f_break) { broken = true; }
+    }
+    if (broken) { return 0.0f; }
+    return f;
+}
+
+static void tick(machine_cmd_t cmd)
+{
+    sim_advance_us(1000);
+    now_ms++; t_us += 1000;
+    const bool ref_active = sensor_exists && fs_pos >= S0 && fs_pos <= S0 + 8 * (int32_t)STEPS_PER_MM;
+    sup_env_t e = { 0 };
+    e.now_ms = now_ms;
+    e.raw.ref = !ref_active;                       /* ativo = nível baixo */
+    e.raw.limit_max = fs_pos >= limit_max_pos;     /* NF: alto = aberto = acionado */
+    e.raw.limit_min = fs_pos <= limit_min_pos;
+    e.raw.estop = false;
+    e.force_valid = true;
+    e.new_sample = (now_ms % 12u) == 0u;
+    if (e.new_sample) { g_force = world_force(); }
+    e.force_n = g_force; e.sample_t_us = t_us;
+    e.sample_id_ok = sample_id;
+    e.cmd = cmd;
+    sup_tick(&U, &e);
+}
+
+static bool run_until_state(machine_state_t s, uint32_t max_ms)
+{
+    for (uint32_t i = 0; i < max_ms; i++) { if (U.state == s) { return true; } tick(CMD_NONE); }
+    return U.state == s;
+}
+static void run(uint32_t ms) { for (uint32_t i = 0; i < ms; i++) { tick(CMD_NONE); } }
+
+static void to_not_ref(void) { world_init(); run(3); }
+static void do_ref(void)
+{
+    tick(CMD_REF);
+    CHECK_EQ(U.state, ST_REFERENCING);
+    CHECK(run_until_state(ST_READY, 120000));
+}
+
+/* ---- cenários ---- */
+static void test_ref_normal_and_repeatable(void)
+{
+    to_not_ref();
+    CHECK_EQ(U.state, ST_NOT_REF);
+    do_ref();
+    CHECK(U.sq.referenced);
+    CHECK(U.sq.zero_steps >= S0 && U.sq.zero_steps <= S0 + 40);       /* parou logo depois de fechar o sensor */
+    CHECK_EQ(U.sf.latched, 0u);
+    CHECK(fabsf(seq_position_mm(&U.sq)) < 0.01f);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    const int32_t z1 = U.sq.zero_steps;
+    tick(CMD_REF);                                   /* de PRONTO também pode referenciar */
+    CHECK_EQ(U.state, ST_REFERENCING);
+    CHECK(run_until_state(ST_READY, 120000));
+    CHECK(abs(U.sq.zero_steps - z1) <= 2);           /* repetibilidade da aproximação lenta */
+}
+
+static void test_ref_starting_on_sensor(void)
+{
+    to_not_ref();
+    fs_pos = S0 + 3 * (int32_t)STEPS_PER_MM;
+    do_ref();
+    CHECK(U.sq.referenced);
+    CHECK(U.sq.zero_steps >= S0 && U.sq.zero_steps <= S0 + 40);
+}
+
+static void test_ref_sensor_missing(void)
+{
+    to_not_ref();
+    sensor_exists = false; limit_max_pos = 600 * (int32_t)STEPS_PER_MM;   /* limite além do curso de busca */
+    tick(CMD_REF);
+    CHECK(run_until_state(ST_FAULT, 200000));
+    CHECK(!U.sq.referenced);
+    CHECK(U.sq.err != 0);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    CHECK_EQ(U.sq.phase, SQ_IDLE);
+    tick(CMD_ACK);
+    CHECK_EQ(U.state, ST_NOT_REF);
+}
+
+static void test_limit_during_search(void)
+{
+    to_not_ref();
+    limit_max_pos = 20 * (int32_t)STEPS_PER_MM; sensor_exists = false;
+    tick(CMD_REF);
+    CHECK(run_until_state(ST_FAULT, 60000));
+    CHECK((U.sf.latched & SAFE_F_LIMIT_MAX) != 0u);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    const int32_t p = fs_pos; run(100); CHECK_EQ(fs_pos, p);
+    tick(CMD_ACK); CHECK_EQ(U.state, ST_FAULT);      /* limite ainda acionado: recusa */
+}
+
+static void test_abort_referencing(void)
+{
+    to_not_ref();
+    tick(CMD_REF); run(2000);
+    CHECK(stepper_ctl_busy(&U.mv));
+    tick(CMD_ABORT);
+    CHECK_EQ(U.state, ST_NOT_REF);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    const int32_t p = fs_pos; run(50); CHECK_EQ(fs_pos, p);
+    CHECK_EQ(U.sq.phase, SQ_IDLE);
+}
+
+static void test_clamp_preconditions(void)
+{
+    to_not_ref(); do_ref();
+    f_base = 1.0f;                                   /* força em repouso acima da tolerância */
+    run(100);
+    tick(CMD_CLAMP); CHECK_EQ(U.state, ST_READY); CHECK(!U.sq.grips_closed);
+    f_base = 0.0f; run(100); sample_id = false;
+    tick(CMD_CLAMP); CHECK_EQ(U.state, ST_READY); CHECK_EQ(U.cmd_result, RES_REJECTED_STATE);
+    sample_id = true; specimen = true; contact_mm_pos_steps = (float)(fs_pos + 100 * (int32_t)STEPS_PER_MM);
+    tick(CMD_CLAMP);
+    CHECK_EQ(U.state, ST_CLAMPING); CHECK(U.sq.grips_closed); CHECK(hal_grips_get());
+    run(100);                                        /* antes do tempo das garras: ensaio recusado */
+    tick(CMD_TEST); CHECK_EQ(U.state, ST_CLAMPING); CHECK_EQ(U.cmd_result, RES_REJECTED_STATE);
+    run(GRIPS_SETTLE_MS);
+    f_base = 5.0f; run(30);                          /* pré-carga fora da faixa */
+    tick(CMD_TEST); CHECK_EQ(U.state, ST_CLAMPING);
+    f_base = 0.5f; run(30);
+    tick(CMD_TEST); CHECK_EQ(U.state, ST_TEST);
+    CHECK(stepper_ctl_busy(&U.mv));
+    /* abortar a fixação: reabre as garras */
+    tick(CMD_ABORT);                                 /* TESTE -> RETORNO */
+    CHECK_EQ(U.state, ST_RETURN);
+}
+
+static void prepare_test(void)
+{
+    to_not_ref(); do_ref();
+    specimen = true; f_base = 0.0f;
+    contact_mm_pos_steps = (float)(U.sq.zero_steps + 2 * (int32_t)STEPS_PER_MM);   /* contato 2 mm adiante */
+    run(100);
+    tick(CMD_CLAMP); CHECK_EQ(U.state, ST_CLAMPING);
+    run(GRIPS_SETTLE_MS + 50);
+    tick(CMD_TEST); CHECK_EQ(U.state, ST_TEST);
+}
+
+static void test_full_test_with_rupture_and_return(void)
+{
+    prepare_test();
+    const int32_t start = fs_pos;
+    CHECK(run_until_state(ST_DONE, 120000));
+    const seq_result_t *r = &U.sq.result;
+    CHECK_EQ(r->end, END_RUPTURE);
+    CHECK_NEAR(r->fmax_n, f_break, 1.0);              /* amostragem de 12 ms a 0,33 mm/s: erro < 0,1 N */
+    CHECK_NEAR(r->pos_fmax_mm, 2.0 + f_break / k_n_per_mm, 0.1);
+    CHECK(r->pos_drop_mm >= r->pos_fmax_mm && r->pos_drop_mm < r->pos_fmax_mm + 0.2);
+    CHECK(r->travel_mm > r->pos_drop_mm && r->travel_mm < r->pos_drop_mm + 1.0);   /* confirmou 2 s depois */
+    CHECK(!stepper_ctl_busy(&U.mv));
+    CHECK(U.sq.grips_closed);                         /* garras só abrem ao chegar no repouso */
+    CHECK(fs_pos > start);
+    run(100);
+    tick(CMD_RETURN); CHECK_EQ(U.state, ST_RETURN);
+    CHECK(run_until_state(ST_READY, 60000));
+    CHECK(!U.sq.grips_closed); CHECK(!hal_grips_get());
+    CHECK(abs(fs_pos - U.sq.zero_steps) <= SEQ_POS_TOL_STEPS);
+    CHECK_EQ(U.sf.latched, 0u);
+}
+
+static void test_abort_in_test(void)
+{
+    prepare_test();
+    run(20000);
+    CHECK(stepper_ctl_busy(&U.mv));
+    tick(CMD_ABORT);
+    CHECK_EQ(U.state, ST_RETURN);
+    CHECK(run_until_state(ST_READY, 60000));
+    CHECK(!hal_grips_get());
+    CHECK(abs(fs_pos - U.sq.zero_steps) <= SEQ_POS_TOL_STEPS);
+}
+
+static void test_abort_in_return_keeps_grips(void)
+{
+    prepare_test();
+    CHECK(run_until_state(ST_DONE, 120000));
+    tick(CMD_RETURN); run(500);
+    CHECK_EQ(U.state, ST_RETURN);
+    tick(CMD_ABORT);
+    CHECK_EQ(U.state, ST_READY);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    CHECK(hal_grips_get());                           /* decisão do usuário: abortar o retorno não mexe nas garras */
+}
+
+static void test_no_sample_fault(void)
+{
+    to_not_ref(); do_ref();
+    specimen = false; f_base = 0.0f; run(100);        /* sem amostra: força não sobe */
+    tick(CMD_CLAMP); run(GRIPS_SETTLE_MS + 50);
+    tick(CMD_TEST); CHECK_EQ(U.state, ST_TEST);
+    CHECK(run_until_state(ST_FAULT, 120000));
+    CHECK((U.sf.latched & SAFE_F_NO_SAMPLE) != 0u);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    const int32_t start_to_here = fs_pos - U.sq.zero_steps;
+    CHECK(start_to_here >= 20 * (int32_t)STEPS_PER_MM - 100);
+    CHECK(start_to_here < 21 * (int32_t)STEPS_PER_MM);
+    CHECK(hal_grips_get());                           /* falha não solta a amostra */
+}
+
+static void test_max_travel_without_rupture(void)
+{
+    to_not_ref(); do_ref();
+    specimen = true; k_n_per_mm = 0.1f; f_break = 1000.0f; contact_mm_pos_steps = (float)U.sq.zero_steps;
+    run(100);
+    tick(CMD_CLAMP); run(GRIPS_SETTLE_MS + 50);
+    tick(CMD_TEST); CHECK_EQ(U.state, ST_TEST);
+    CHECK(run_until_state(ST_DONE, 120000));
+    CHECK_EQ(U.sq.result.end, END_MAX_TRAVEL);
+    CHECK_NEAR(U.sq.result.travel_mm, TEST_MAX_TRAVEL_MM, 0.01);
+    CHECK_NEAR(U.sq.result.fmax_n, 3.0, 0.2);
+    CHECK_EQ(U.sf.latched, 0u);
+}
+
+static void test_estop_during_test_stops_motor(void)
+{
+    prepare_test(); run(5000);
+    CHECK(stepper_ctl_busy(&U.mv));
+    sup_env_t e = { 0 };
+    e.now_ms = ++now_ms; e.raw.ref = true; e.raw.estop = true; e.force_valid = true; e.sample_id_ok = true;
+    for (int i = 0; i < 10; i++) { sim_advance_us(1000); e.now_ms = ++now_ms; sup_tick(&U, &e); }
+    CHECK_EQ(U.state, ST_FAULT);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    CHECK(hal_grips_get());                           /* D14: falha não altera as garras */
+    CHECK_EQ(U.sq.phase, SQ_IDLE);
+}
+
+int main(void)
+{
+    RUN(test_ref_normal_and_repeatable);
+    RUN(test_ref_starting_on_sensor);
+    RUN(test_ref_sensor_missing);
+    RUN(test_limit_during_search);
+    RUN(test_abort_referencing);
+    RUN(test_clamp_preconditions);
+    RUN(test_full_test_with_rupture_and_return);
+    RUN(test_abort_in_test);
+    RUN(test_abort_in_return_keeps_grips);
+    RUN(test_no_sample_fault);
+    RUN(test_max_travel_without_rupture);
+    RUN(test_estop_during_test_stops_motor);
+    MU_DONE();
+}
