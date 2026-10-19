@@ -8,6 +8,8 @@ add_library(fw_services STATIC
     step_gen.c
     motion_profile.c
     test_end.c
+    debounce.c
+    safety.c
 )
 target_include_directories(fw_services PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}

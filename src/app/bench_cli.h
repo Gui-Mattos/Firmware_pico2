@@ -6,21 +6,30 @@
  *   stop                      parada imediata
  *   pos                       posição e estado do movimento
  *   meter                     estatísticas do medidor de pulsos (zerado a cada mov)
+ *   in                        estado das entradas (referência, limites, emergência) e falhas travadas
+ *   ack                       reconhece a falha (só limpa se a causa sumiu)
+ * O mov respeita a segurança: nunca em direção a um limite acionado; em FALHA só no sentido que libera, a no máximo 60 mm/min.
  * Só aceitos nos estados em que mudanças são permitidas. Frequência máxima de bancada: 6400 Hz.
  */
 #include <stdbool.h>
 #include <stdint.h>
 #include "machine_fsm.h"
+#include "inputs_ctl.h"
+#include "safety.h"
 #include "stepper_ctl.h"
 
 typedef struct {
     stepper_ctl_t *mv;
+    const safety_t *sf;
+    const inputs_ctl_t *inp;
+    machine_cmd_t pending;
     machine_state_t state;
     mv_state_t last;
     uint32_t planned;
 } bench_cli_t;
 
-void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv);
+void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp);
+machine_cmd_t bench_cli_take_cmd(bench_cli_t *b);          /* comando pedido pela bancada (CMD_ACK) e limpa */
 void bench_cli_set_state(bench_cli_t *b, machine_state_t s);
 bool bench_cli_command(void *ctx, int argc, char **argv);   /* gancho do cal_cli: true se tratou o comando */
 void bench_cli_tick(bench_cli_t *b);                        /* avisa o fim do movimento */

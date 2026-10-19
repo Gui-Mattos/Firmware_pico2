@@ -57,4 +57,16 @@
 #define STEP_PIO_OVERHEAD_US       9u       /* ciclos fixos do programa PIO (5 alto + 1 + 1 + 1 + 1); ver stepgen.pio */
 #define RETURN_SPEED_MM_MIN_X100   30000u   /* retorno: 300 mm/min = 6,4 kHz */
 
+/* --- v0.4.0: entradas e segurança (polaridades e tempos: propostas a validar na bancada) --- */
+#define IN_DEBOUNCE_LIMIT_MS     5u    /* chaves NF de limite: tempo estável antes de mudar de estado */
+#define IN_DEBOUNCE_REF_MS       5u    /* sensor de referência */
+#define IN_DEBOUNCE_ESTOP_MS     2u    /* monitor de emergência */
+/* Entradas ligadas ao GND com pull-up interno. Nível BAIXO = contato fechado. */
+#define IN_REF_ACTIVE_LEVEL      0     /* botão ou sensor NPN: apertado/detectado = nível baixo */
+#define IN_LIMIT_ACTIVE_LEVEL    1     /* NF: fechado (OK) = baixo; aberto ou fio rompido = alto = acionado */
+#define IN_ESTOP_ACTIVE_LEVEL    1     /* NF: idem */
+/* Sentido positivo (+) aumenta a força de tração? Suposição a confirmar: em sobrecarga o JOG só vai no outro sentido. */
+#define DIR_POSITIVE_INCREASES_FORCE 1
+/* O limite mínimo fica no lado negativo do curso e o máximo no lado positivo (suposição a confirmar). */
+
 #endif

@@ -3,6 +3,7 @@
 #include "hal_log.h"
 #include "hal_pulse_meter.h"
 #include "hal_stepper.h"
+#include "safety.h"
 #include "machine_config.h"
 
 #define BENCH_HZ_MAX 6400u
@@ -113,6 +114,14 @@ static void cmd_mov(bench_cli_t *b, int argc, char **argv)
         hal_log("recusado: limite de bancada %u Hz\n", BENCH_HZ_MAX);
         return;
     }
+    if (!safety_jog_allowed(b->sf, steps >= 0)) {
+        hal_log("recusado: sentido bloqueado pela seguranca (limite acionado ou falha travada)\n");
+        return;
+    }
+    if (b->state == ST_FAULT && hz_x100 > (uint32_t)(((uint64_t)JOG_MAX_MM_MIN_X100 * STEPS_PER_MM) / 60u)) {
+        hal_log("recusado: em FALHA so ate %u mm/min\n", (unsigned)(JOG_MAX_MM_MIN_X100 / 100u));
+        return;
+    }
     hal_pulse_meter_reset();
     const mv_result_t r = hz ? stepper_ctl_move_hz(b->mv, steps, (float)v100 / 100.0f, acc)
                              : stepper_ctl_move_speed(b->mv, steps, v100, acc);
@@ -134,6 +143,23 @@ static void cmd_pos(bench_cli_t *b)
     hal_log("posicao %ld passos (%.3f mm), movimento %s, passos feitos %lu\n", (long)hal_stepper_position(),
             (double)hal_stepper_position() / (double)STEPS_PER_MM, mv_name(b->mv->state),
             (unsigned long)hal_stepper_steps_done());
+}
+
+static void cmd_in(bench_cli_t *b)
+{
+    hal_log("entradas (1 = acionado): referencia %d, limite min %d, limite max %d, emergencia %d\n", (int)b->inp->ref,
+            (int)b->inp->safety.limit_min, (int)b->inp->safety.limit_max, (int)b->inp->safety.estop);
+    if (b->sf->latched == 0u) {
+        hal_log("falhas travadas: nenhuma\n");
+        return;
+    }
+    hal_log("falhas travadas:");
+    for (uint32_t bit = 1u; bit <= SAFE_F_UNDERFLOW; bit <<= 1) {
+        if ((b->sf->latched & bit) != 0u) {
+            hal_log(" [%s]", safety_fault_name(bit));
+        }
+    }
+    hal_log("\n");
 }
 
 static void cmd_meter(bench_cli_t *b)
@@ -178,16 +204,30 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
         cmd_pos(b);
     } else if (strcmp(argv[0], "meter") == 0) {
         cmd_meter(b);
+    } else if (strcmp(argv[0], "in") == 0) {
+        cmd_in(b);
+    } else if (strcmp(argv[0], "ack") == 0) {
+        b->pending = CMD_ACK;
+        hal_log("reconhecimento pedido\n");
     } else {
         return false;
     }
     return true;
 }
 
-void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv)
+machine_cmd_t bench_cli_take_cmd(bench_cli_t *b)
+{
+    const machine_cmd_t c = b->pending;
+    b->pending = CMD_NONE;
+    return c;
+}
+
+void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp)
 {
     memset(b, 0, sizeof(*b));
     b->mv = mv;
+    b->sf = sf;
+    b->inp = inp;
     b->state = ST_INIT;
     b->last = MV_IDLE;
 }

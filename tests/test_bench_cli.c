@@ -4,6 +4,9 @@
 #include "hal_log.h"
 #include "hal_pulse_meter.h"
 #include "hal_stepper.h"
+#include "inputs_ctl.h"
+#include "safety.h"
+#include "machine_config.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -40,11 +43,15 @@ void hal_pulse_meter_get(pulse_stats_t *o) { *o = g_stats; }
 
 static void send(cal_cli_t *c, const char *s) { g_out[0] = 0; for (; *s; s++) { cal_cli_char(c, *s); } cal_cli_char(c, '\n'); }
 
+static safety_t g_sf; static inputs_ctl_t g_inp;
+
 static void setup(cal_cli_t *c, load_cell_t *lc, cal_store_t *st, stepper_ctl_t *mv, bench_cli_t *b)
 {
+    safety_init(&g_sf); inputs_ctl_init(&g_inp);
+    g_inp.safety.limit_min = g_inp.safety.limit_max = g_inp.safety.estop = false;
     lc_init(lc, 0); memset(st, 0, sizeof *st);
     cal_cli_init(c, lc, st);
-    stepper_ctl_init(mv); bench_cli_init(b, mv);
+    stepper_ctl_init(mv); bench_cli_init(b, mv, &g_sf, &g_inp);
     cal_cli_set_ext(c, bench_cli_command, b);
     g_begin_calls = g_stop_calls = g_meter_resets = 0; g_begin_ok = true; g_pos = 0; g_done_steps = 0;
     memset(&g_stats, 0, sizeof g_stats);
@@ -119,6 +126,26 @@ static void test_pos_and_meter(void)
     send(&c, "meter"); CHECK(strstr(g_out, "DIFERENTE") != 0);
 }
 
+static void test_safety_gating_and_in_ack(void)
+{
+    cal_cli_t c; load_cell_t lc; cal_store_t st; stepper_ctl_t mv; bench_cli_t b; setup(&c, &lc, &st, &mv, &b);
+    /* limite maximo acionado: nao anda para + */
+    g_inp.safety.limit_max = true; (void)safety_update(&g_sf, &g_inp.safety);
+    send(&c, "mov 100 400hz");  CHECK(strstr(g_out, "bloqueado pela seguranca") != 0); CHECK_EQ(g_begin_calls, 0);
+    send(&c, "in");             CHECK(strstr(g_out, "limite max 1") != 0); CHECK(strstr(g_out, "limite maximo") != 0);
+    /* em FALHA: so o sentido que libera, a ate 60 mm/min (1280 Hz) */
+    bench_cli_set_state(&b, ST_FAULT);
+    send(&c, "mov -100 400hz"); CHECK(strstr(g_out, "mov: -100") != 0); CHECK_EQ(g_begin_calls, 1);
+    stepper_ctl_stop(&mv);
+    send(&c, "mov -100 2000hz"); CHECK(strstr(g_out, "em FALHA so ate 60 mm/min") != 0); CHECK_EQ(g_begin_calls, 1);
+    send(&c, "mov -100 60mm/min"); CHECK(strstr(g_out, "mov: -100") != 0);
+    stepper_ctl_stop(&mv);
+    /* ack */
+    CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "ack"); CHECK(strstr(g_out, "reconhecimento pedido") != 0);
+    CHECK_EQ(bench_cli_take_cmd(&b), CMD_ACK); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+}
+
 static void test_unknown_still_help(void)
 {
     cal_cli_t c; load_cell_t lc; cal_store_t st; stepper_ctl_t mv; bench_cli_t b; setup(&c, &lc, &st, &mv, &b);
@@ -128,6 +155,6 @@ static void test_unknown_still_help(void)
 
 int main(void)
 {
-    RUN(test_parsers); RUN(test_mov_ok); RUN(test_mov_rejections); RUN(test_pos_and_meter); RUN(test_unknown_still_help);
+    RUN(test_parsers); RUN(test_mov_ok); RUN(test_mov_rejections); RUN(test_pos_and_meter); RUN(test_safety_gating_and_in_ack); RUN(test_unknown_still_help);
     MU_DONE();
 }

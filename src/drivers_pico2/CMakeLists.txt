@@ -8,6 +8,7 @@ add_library(fw_drivers_pico2 STATIC
     flash_pico.c
     stepper_pio.c
     pulse_meter_pio.c
+    inputs_pico.c
 )
 pico_generate_pio_header(fw_drivers_pico2 ${CMAKE_CURRENT_LIST_DIR}/hx711.pio)
 pico_generate_pio_header(fw_drivers_pico2 ${CMAKE_CURRENT_LIST_DIR}/stepgen.pio)

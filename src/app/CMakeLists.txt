@@ -4,6 +4,7 @@ add_library(fw_app STATIC
     cal_cli.c
     stepper_ctl.c
     bench_cli.c
+    inputs_ctl.c
 )
 target_include_directories(fw_app PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}

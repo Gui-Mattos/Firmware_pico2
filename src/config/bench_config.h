@@ -5,6 +5,6 @@
  * 0 = firmware de produção (sem esses comandos). Mude para 1 SÓ para ensaios de bancada, sem o motor ligado
  * ao DM542 no primeiro teste.
  */
-#define TRACAO_BENCH_COMMANDS 0
+#define TRACAO_BENCH_COMMANDS 1
 
 #endif

@@ -2,6 +2,16 @@
 
 Formato: uma seção por versão (tag do git). v0.x = desenvolvimento antes da primeira versão funcional completa (v1.0).
 
+## v0.4.0 (2026-10-19)
+- **Entradas** (`app/inputs_ctl`, `hal_inputs`, `drivers_pico2/inputs_pico.c`): referência GP14, limite mínimo GP15, limite máximo GP16 e monitor de emergência GP17, todos ligados ao GND com pull-up interno. Limites e emergência são NF: fechado = baixo = OK; aberto ou fio rompido = alto = acionado. Referência: nível baixo = detectado (botão ou sensor NPN). Polaridades e tempos em `machine_config.h`.
+- Filtro de contato (`services/debounce`): 5 ms (limites e referência) e 2 ms (emergência), por leitura a cada 1 ms. A primeira leitura depois do boot é adotada sem filtro: limite aberto no boot já vira falha e entrada fechada não gera falha falsa.
+- **Segurança** (`services/safety`): falhas críticas travadas (limite mínimo, limite máximo, emergência, sobrecarga, subfluxo do gerador de passos). Falha nova: os pulsos param no mesmo ciclo, o driver segue habilitado, as garras ficam como estão (D14). O reconhecimento só limpa se a causa sumiu. Sobrecarga: 2 amostras BRUTAS seguidas >= limite proporcional à capacidade (5/6; 8,33 kgf para a célula de 10 kg), só com célula calibrada.
+- **JOG restrito em falha**: nunca em direção a um limite acionado; em limite travado só o sentido que libera (os dois limites ou emergência: nenhum); em sobrecarga só o sentido que reduz a força; a no máximo 60 mm/min.
+- `main.c` agora roda a máquina de estados a cada ciclo (falha crítica leva a FALHA, ACK leva a NAO_REF) e imprime `FALHA: ...` e `estado a -> b`.
+- Bancada (com `TRACAO_BENCH_COMMANDS 1`): `in` mostra as entradas e as falhas travadas; `ack` reconhece; `mov` obedece à segurança.
+- Testes de PC: 15 executáveis. Novos: `debounce` (23), `safety` (65), `inputs_ctl` (25) e extensão de `bench_cli` (59). Mutações plantadas (JOG, reconhecimento, sobrecarga, filtro, primeira leitura) pegas; 2 mutantes equivalentes (regra redundante de limite ativo).
+- **Atenção:** entradas lidas por varredura a cada 1 ms (o plano previa IRQ): reação de limite <= 6 ms, de emergência <= 3 ms (a emergência física corta a potência por hardware). Sentido de força e posição dos limites (`DIR_POSITIVE_INCREASES_FORCE`, mínimo no lado negativo) são suposições. Sem ligar GP14-17 como descrito o firmware entra em FALHA no boot (GP17 solto = emergência acionada). Não testado no hardware.
+
 ## v0.3.0 (2026-10-19)
 - **Gerador de pulsos de passo por PIO** (PIO1 SM0, relógio de 1 MHz). STEP = GP10 (alto = pulso ativo no MOSFET), DIR = GP11, ENA = GP12 (nível alto antes de virar saída, sem glitch). Pulso de 5 us em alto, baixo >= 5 us, período mínimo 10 us, DIR/ENA 20 us antes do primeiro pulso.
 - Perfil trapezoidal em forma fechada (`services/step_gen`): f(n) = min(cruzeiro, raiz(fs^2 + 2 a n), raiz(fs^2 + 2 a (N-1-n))); período em us com resto fracionário (Q16), então 20 mm/min dá média de 2343,75 us. Aceleração padrão 10 mm/s2, partida a 50 Hz (primeiro e último intervalo = 20 ms).
