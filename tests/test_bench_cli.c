@@ -111,7 +111,11 @@ static void test_pos_and_meter(void)
     CHECK(strstr(g_out, "contagem OK") != 0); CHECK(strstr(g_out, "largura 5 us +-0,4 OK") != 0);
     g_stats.high_max = 160;     /* 6,4 us */
     send(&c, "meter"); CHECK(strstr(g_out, "FORA") != 0);
-    g_stats.high_max = 126; g_stats.pulses = 999;
+    g_stats.high_max = 126; g_stats.pulses = 999;           /* o medidor perde o último pulso: aceito */
+    send(&c, "meter"); CHECK(strstr(g_out, "contagem OK") != 0);
+    g_stats.pulses = 990;
+    send(&c, "meter"); CHECK(strstr(g_out, "DIFERENTE") != 0);
+    g_stats.pulses = 1000; g_done_steps = 998;              /* IRQ contou menos que o planejado em movimento concluído */
     send(&c, "meter"); CHECK(strstr(g_out, "DIFERENTE") != 0);
 }
 

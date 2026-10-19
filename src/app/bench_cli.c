@@ -146,7 +146,9 @@ static void cmd_meter(bench_cli_t *b)
     }
     const double ns = (double)PULSE_METER_NS_PER_COUNT;
     const double hi_mean = (double)s.high_sum / (double)s.pulses * ns;
-    hal_log("medidor: %lu pulsos (planejados %lu)\n", (unsigned long)s.pulses, (unsigned long)b->planned);
+    const uint32_t irq_steps = hal_stepper_steps_done();
+    hal_log("medidor: %lu pulsos (passos contados pela IRQ %lu, planejados %lu)\n", (unsigned long)s.pulses,
+            (unsigned long)irq_steps, (unsigned long)b->planned);
     hal_log("  largura em alto: min %.0f ns, media %.0f ns, max %.0f ns\n", (double)s.high_min * ns, hi_mean,
             (double)s.high_max * ns);
     if (s.pulses > 1u) {
@@ -155,7 +157,10 @@ static void cmd_meter(bench_cli_t *b)
         hal_log("  periodo: media %.2f us (%.1f Hz); min %.2f us, max %.2f us (hardware)\n", mean_us, 1.0e6 / mean_us,
                 (double)s.per_min * ns / 1000.0, (double)s.per_max * ns / 1000.0);
     }
-    const bool count_ok = (s.pulses == b->planned) && (b->planned == hal_stepper_steps_done() || b->mv->state == MV_RUNNING);
+    /* O medidor só fecha um pulso na subida do seguinte (perde o último): aceita diferença de 1 em relação à contagem
+     * da IRQ, que é independente. Em movimento concluído, a IRQ tem de ter contado todos os passos planejados. */
+    const uint32_t diff = (s.pulses > irq_steps) ? (s.pulses - irq_steps) : (irq_steps - s.pulses);
+    const bool count_ok = (diff <= 1u) && (b->mv->state != MV_DONE || irq_steps == b->planned);
     const bool width_ok = (s.high_min * PULSE_METER_NS_PER_COUNT >= 4600u) && (s.high_max * PULSE_METER_NS_PER_COUNT <= 5400u);
     hal_log("  contagem %s; largura 5 us +-0,4 %s\n", count_ok ? "OK" : "DIFERENTE", width_ok ? "OK" : "FORA");
 }
