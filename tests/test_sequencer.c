@@ -234,6 +234,51 @@ static void test_abort_in_return_completes_and_opens_grips(void)
     CHECK(!hal_grips_get());                          /* chegou e abriu as garras sozinho */
 }
 
+static void test_recover_grips_after_fault(void)
+{
+    to_not_ref(); do_ref();
+    specimen = false; f_base = 0.0f; run(100);
+    tick(CMD_CLAMP); run(GRIPS_SETTLE_MS + 50);
+    tick(CMD_TEST);
+    CHECK(run_until_state(ST_FAULT, 120000));
+    tick(CMD_ACK); CHECK_EQ(U.state, ST_NOT_REF);
+    CHECK(hal_grips_get());                           /* garras continuam fechadas */
+    tick(CMD_REF); CHECK_EQ(U.state, ST_NOT_REF);     /* recusado com as garras fechadas */
+    CHECK(!stepper_ctl_busy(&U.mv));
+    tick(CMD_OPEN_GRIPS); CHECK(!hal_grips_get()); CHECK_EQ(U.state, ST_NOT_REF);
+    tick(CMD_REF); CHECK_EQ(U.state, ST_REFERENCING);
+    CHECK(run_until_state(ST_READY, 200000));
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);   /* voltou a posicao de ensaio */
+}
+
+static void test_return_after_fault_without_ref(void)
+{
+    to_not_ref(); do_ref();
+    specimen = false; f_base = 0.0f; run(100);
+    tick(CMD_CLAMP); run(GRIPS_SETTLE_MS + 50);
+    tick(CMD_TEST);
+    CHECK(run_until_state(ST_FAULT, 120000));
+    tick(CMD_ACK); CHECK_EQ(U.state, ST_NOT_REF);
+    CHECK(fs_pos > U.sq.goto_target + 10 * (int32_t)STEPS_PER_MM);   /* carro longe da posicao de ensaio */
+    tick(CMD_RETURN); CHECK_EQ(U.state, ST_RETURN);                  /* sem ref, com as garras fechadas */
+    CHECK(run_until_state(ST_READY, 100000));
+    CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
+    CHECK(!hal_grips_get());                                         /* abriu ao chegar */
+    CHECK(U.sq.referenced);
+}
+
+static void test_return_refused_when_ref_was_lost(void)
+{
+    to_not_ref();
+    CHECK(!U.sq.referenced);
+    tick(CMD_RETURN); CHECK_EQ(U.state, ST_NOT_REF);                 /* nunca referenciou */
+    sensor_exists = false; limit_max_pos = 600 * (int32_t)STEPS_PER_MM;
+    tick(CMD_REF);
+    CHECK(run_until_state(ST_FAULT, 200000));                        /* referencia falhou: zero invalidado */
+    tick(CMD_ACK); CHECK_EQ(U.state, ST_NOT_REF);
+    tick(CMD_RETURN); CHECK_EQ(U.state, ST_NOT_REF);
+}
+
 static void test_no_sample_fault(void)
 {
     to_not_ref(); do_ref();
@@ -341,6 +386,9 @@ int main(void)
     RUN(test_abort_in_test);
     RUN(test_abort_in_return_completes_and_opens_grips);
     RUN(test_no_sample_fault);
+    RUN(test_recover_grips_after_fault);
+    RUN(test_return_after_fault_without_ref);
+    RUN(test_return_refused_when_ref_was_lost);
     RUN(test_max_travel_without_rupture);
     RUN(test_estop_during_test_stops_motor);
     MU_DONE();

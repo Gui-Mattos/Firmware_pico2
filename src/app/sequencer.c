@@ -220,6 +220,8 @@ void seq_update(sequencer_t *s, machine_state_t state, const seq_env_t *env, mac
         s->phase = SQ_IDLE;          /* terminou (ou parou): at_gap_pos diz se chegou */
     }
     in->positioning = (s->phase == SQ_POSITION);
+    in->grips_cmd_closed = s->grips_closed;
+    in->referenced = s->referenced;
     in->at_gap_pos = s->referenced && !stepper_ctl_busy(s->mv) &&
                      iabs(hal_stepper_position() - seq_ready_target(s)) <= SEQ_POS_TOL_STEPS;
     in->ref_done = (s->phase == SQ_REF_DONE);

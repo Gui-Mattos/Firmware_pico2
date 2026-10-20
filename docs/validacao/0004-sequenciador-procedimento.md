@@ -18,3 +18,6 @@ Todos os testes começam com `st` e `in` para conferir o estado.
 12. **Emergência durante o ensaio**: abra a chave de emergência: motor para na hora, LED continua como estava.
 
 Critérios: nenhum movimento depois de uma falha; o LED só muda por comando; a posição relativa ao zero em `st` coerente com o deslocamento real (régua).
+
+14. **Voltar sem referenciar**: depois de outra amostra ausente e `ack` (estado 1), `return` leva o carro à abertura de ensaio, abre as garras (LED apaga) e vai ao estado 3 sem `ref`. Com a referência nunca feita (logo após ligar), `return` é recusado.
+13. **Recuperar depois de falha** (v0.5.2): depois da amostra ausente e do `ack` (estado 1) com o LED aceso: `ref` deve ser recusado; `open` apaga o LED; `ref` então referencia e leva o carro à abertura de ensaio (estado 3).

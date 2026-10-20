@@ -37,6 +37,10 @@ static void s_no_zero(machine_inputs_t *i) { i->zero_ok = false; }
 static void s_off_gap(machine_inputs_t *i) { i->at_gap_pos = false; }
 static void s_off_gap_clamp(machine_inputs_t *i) { i->at_gap_pos = false; i->grips_closed = true; i->preload_ok = true; }
 static void s_positioning(machine_inputs_t *i) { i->positioning = true; }
+static void s_grips_cmd(machine_inputs_t *i) { i->grips_cmd_closed = true; }
+static void s_referenced(machine_inputs_t *i) { i->referenced = true; }
+static void s_ref_and_grips(machine_inputs_t *i) { i->referenced = true; i->grips_cmd_closed = true; }
+static void s_ref_nolim(machine_inputs_t *i) { i->referenced = true; i->limits_ok = false; }
 static void s_abort_and_done(machine_inputs_t *i) { i->ref_done = true; }
 
 static const row_t rows[] = {
@@ -61,6 +65,20 @@ static const row_t rows[] = {
     { "reposicionando: nao aceita ref", ST_READY, CMD_REF, s_positioning, ST_READY,      ACT_NONE, RES_REJECTED_STATE },
     { "reposicionando: nao aceita fixar", ST_READY, CMD_CLAMP, s_positioning, ST_READY,  ACT_NONE, RES_REJECTED_STATE },
     { "ensaiar fora da abertura", ST_CLAMPING, CMD_TEST, s_off_gap_clamp, ST_CLAMPING,   ACT_NONE, RES_REJECTED_STATE },
+    { "abrir garras em pronto", ST_READY,     CMD_OPEN_GRIPS, s_none,    ST_READY,       ACT_OPEN_GRIPS, RES_ACCEPTED },
+    { "abrir garras sem referencia", ST_NOT_REF, CMD_OPEN_GRIPS, s_none, ST_NOT_REF,     ACT_OPEN_GRIPS, RES_ACCEPTED },
+    { "abrir garras no fim",  ST_DONE,        CMD_OPEN_GRIPS, s_none,    ST_DONE,        ACT_OPEN_GRIPS, RES_ACCEPTED },
+    { "abrir garras no ensaio recusado", ST_TEST, CMD_OPEN_GRIPS, s_none, ST_TEST,       ACT_NONE, RES_REJECTED_STATE },
+    { "abrir garras em falha recusado", ST_FAULT, CMD_OPEN_GRIPS, s_none, ST_FAULT,      ACT_NONE, RES_REJECTED_STATE },
+    { "referenciar com garras fechadas", ST_NOT_REF, CMD_REF, s_grips_cmd, ST_NOT_REF,   ACT_NONE, RES_REJECTED_STATE },
+    { "re-referenciar com garras fechadas", ST_READY, CMD_REF, s_grips_cmd, ST_READY,    ACT_NONE, RES_REJECTED_STATE },
+    { "reposicionar com garras fechadas", ST_READY, CMD_GOTO_GAP, s_grips_cmd, ST_READY, ACT_NONE, RES_REJECTED_STATE },
+    { "retornar de NAO_REF com zero valido", ST_NOT_REF, CMD_RETURN, s_referenced, ST_RETURN, ACT_START_RETURN, RES_ACCEPTED },
+    { "retornar de NAO_REF com garras fechadas", ST_NOT_REF, CMD_RETURN, s_ref_and_grips, ST_RETURN, ACT_START_RETURN, RES_ACCEPTED },
+    { "retornar de NAO_REF sem zero", ST_NOT_REF, CMD_RETURN, s_none,    ST_NOT_REF,     ACT_NONE, RES_REJECTED_STATE },
+    { "retornar de NAO_REF com limite", ST_NOT_REF, CMD_RETURN, s_ref_nolim, ST_NOT_REF, ACT_NONE, RES_REJECTED_STATE },
+    { "retornar de PRONTO",   ST_READY,       CMD_RETURN, s_referenced,  ST_RETURN,      ACT_START_RETURN, RES_ACCEPTED },
+    { "retornar de PRONTO sem zero", ST_READY, CMD_RETURN, s_none,       ST_READY,       ACT_NONE, RES_REJECTED_STATE },
     { "fixar sem zero",       ST_READY,       CMD_CLAMP, s_no_zero,      ST_READY,       ACT_NONE, RES_REJECTED_STATE },
     { "ensaiar sem fixar",    ST_READY,       CMD_TEST,  s_clamp_ready,  ST_READY,       ACT_NONE, RES_REJECTED_STATE },
     { "abortar fixando",      ST_CLAMPING,    CMD_ABORT, s_none,         ST_READY,       ACT_OPEN_GRIPS, RES_ACCEPTED },
@@ -119,7 +137,7 @@ static void test_fault_from_every_state(void)
 /* Falha crítica prevalece sobre abortar e sobre qualquer comando */
 static void test_fault_beats_commands(void)
 {
-    for (int c = CMD_NONE; c <= CMD_GOTO_GAP; c++) {
+    for (int c = CMD_NONE; c <= CMD_OPEN_GRIPS; c++) {
         machine_inputs_t in = base();
         in.critical_fault = true;
         in.cmd = (machine_cmd_t)c;

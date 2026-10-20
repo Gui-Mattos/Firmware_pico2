@@ -71,7 +71,7 @@ bool bench_parse_speed(const char *s, bool *is_hz, uint32_t *value_x100)
 
 static void usage(void)
 {
-    hal_log("bancada: gap [mm] | goto | mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos (abertura, se referenciado) | meter | in | st | ack | ena 0|1\n");
+    hal_log("bancada: gap [mm] | goto | open | mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos (abertura, se referenciado) | meter | in | st | ack | ena 0|1\n");
     hal_log("         ref | clamp | test | abort | return\n");
 }
 
@@ -245,6 +245,8 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
     } else if (strcmp(argv[0], "ack") == 0) {
         b->pending = CMD_ACK;
         hal_log("reconhecimento pedido\n");
+    } else if (strcmp(argv[0], "open") == 0) {
+        b->pending = CMD_OPEN_GRIPS;
     } else if (strcmp(argv[0], "goto") == 0) {
         b->pending = CMD_GOTO_GAP;
     } else if (strcmp(argv[0], "ref") == 0) {

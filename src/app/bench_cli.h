@@ -10,6 +10,8 @@
  *   ack                       reconhece a falha (só limpa se a causa sumiu)
  *   ref | clamp | test | abort | return   comandos da máquina de estados (referenciar, fixar, ensaiar, abortar, retornar)
  *   gap [mm]                 abertura entre as garras do ensaio (40..250, padrão 100)
+ *   return                   (também em NAO_REF/PRONTO com zero válido) volta à abertura de ensaio sem nova referência e abre as garras
+ *   open                     abre as garras (estados NAO_REF, PRONTO e FIM); ref e goto exigem garras abertas
  *   goto                     reposiciona o carro na abertura de ensaio (em PRONTO); fixar e ensaiar exigem estar nela
  *   st                        estado, fase do sequenciador, posição relativa ao zero, garras
  *   ena 0|1                   nível elétrico de GP12 (ENA) para o teste de polaridade; recusado com o motor em movimento

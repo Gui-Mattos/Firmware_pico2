@@ -28,6 +28,7 @@ typedef enum {
     CMD_JOG_POS = 6,
     CMD_JOG_NEG = 7,
     CMD_ACK = 8,
+    CMD_OPEN_GRIPS = 10,      /* v0.5.2: abre as garras (NAO_REF, PRONTO, FIM). Extensao do registrador 2: A APROVAR */
     CMD_GOTO_GAP = 9          /* v0.5.1: reposiciona o carro na abertura de ensaio (PRONTO). Extensao do registrador 2: aprovada pelo usuario em 19/10/2026 */
 } machine_cmd_t;
 
@@ -48,6 +49,8 @@ typedef struct {
     bool preload_ok;          /* pré-carga na faixa */
     bool at_rest_pos;
     bool at_gap_pos;          /* carro na posicao da abertura de ensaio escolhida, parado */
+    bool grips_cmd_closed;    /* a valvula esta energizada (garras fechadas ou fechando) */
+    bool referenced;          /* ha um zero valido (referencia concluida e nao invalidada) */
     bool positioning;         /* reposicionamento em andamento */
     bool fault_cleared;       /* causa da falha removida */
     bool critical_fault;      /* falha crítica ativa neste ciclo */

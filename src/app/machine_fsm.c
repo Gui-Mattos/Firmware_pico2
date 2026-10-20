@@ -3,6 +3,7 @@
 _Static_assert(ST_FAULT == 8, "estados devem coincidir com os códigos Modbus");
 _Static_assert(CMD_ACK == 8, "comandos devem coincidir com os códigos Modbus");
 _Static_assert(CMD_GOTO_GAP == 9, "extensao do registrador de comandos");
+_Static_assert(CMD_OPEN_GRIPS == 10, "extensao do registrador de comandos");
 
 bool machine_jog_allowed(machine_state_t s)
 {
@@ -51,7 +52,15 @@ machine_out_t machine_step(machine_state_t s, const machine_inputs_t *in)
         return out(in->selftest_ok ? ST_NOT_REF : ST_FAULT, in->selftest_ok ? ACT_NONE : ACT_STOP_PULSES, rej);
 
     case ST_NOT_REF:
-        if (cmd == CMD_REF && in->limits_ok) {
+        if (cmd == CMD_OPEN_GRIPS) {
+            return out(s, ACT_OPEN_GRIPS, RES_ACCEPTED);
+        }
+        /* depois de uma falha: volta a posicao de ensaio sem referenciar de novo, se o zero ainda vale */
+        if (cmd == CMD_RETURN && in->limits_ok && in->referenced) {
+            return out(ST_RETURN, ACT_START_RETURN, RES_ACCEPTED);
+        }
+        /* com as garras fechadas o carro nao anda sozinho: a referencia puxaria a amostra */
+        if (cmd == CMD_REF && in->limits_ok && !in->grips_cmd_closed) {
             return out(ST_REFERENCING, ACT_START_REF, RES_ACCEPTED);
         }
         return out(s, ACT_NONE, rej);
@@ -69,10 +78,16 @@ machine_out_t machine_step(machine_state_t s, const machine_inputs_t *in)
         if (in->positioning) {
             return out(s, ACT_NONE, rej);                  /* só abortar durante o reposicionamento */
         }
-        if (cmd == CMD_GOTO_GAP && in->limits_ok) {
+        if (cmd == CMD_OPEN_GRIPS) {
+            return out(s, ACT_OPEN_GRIPS, RES_ACCEPTED);
+        }
+        if (cmd == CMD_RETURN && in->limits_ok && in->referenced) {
+            return out(ST_RETURN, ACT_START_RETURN, RES_ACCEPTED);
+        }
+        if (cmd == CMD_GOTO_GAP && in->limits_ok && !in->grips_cmd_closed) {
             return out(s, ACT_START_POSITION, RES_ACCEPTED);
         }
-        if (cmd == CMD_REF && in->limits_ok) {
+        if (cmd == CMD_REF && in->limits_ok && !in->grips_cmd_closed) {
             return out(ST_REFERENCING, ACT_START_REF, RES_ACCEPTED);
         }
         if (cmd == CMD_CLAMP && in->sample_id_ok && in->zero_ok && in->at_gap_pos) {
@@ -93,6 +108,9 @@ machine_out_t machine_step(machine_state_t s, const machine_inputs_t *in)
         return out(s, ACT_NONE, rej);
 
     case ST_DONE:
+        if (cmd == CMD_OPEN_GRIPS) {
+            return out(s, ACT_OPEN_GRIPS, RES_ACCEPTED);
+        }
         if (cmd == CMD_RETURN) {
             return out(ST_RETURN, ACT_START_RETURN, RES_ACCEPTED);
         }
