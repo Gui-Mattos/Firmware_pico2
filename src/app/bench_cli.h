@@ -11,7 +11,7 @@
  *   ref | clamp | test | abort | return   comandos da máquina de estados (referenciar, fixar, ensaiar, abortar, retornar)
  *   gap [mm]                 abertura entre as garras do ensaio (40..250, padrão 100)
  *   return                   (também em NAO_REF/PRONTO com zero válido) volta à abertura de ensaio sem nova referência e abre as garras
- *   jog + <mm/min> | jog - <mm/min> | jog 0   jog continuo (a bancada renova o comando a cada ciclo); `stop` e `jog 0` encerram
+ *   jog + <mm/min> | jog - <mm/min> | jog 0   (ex.: jog - 60, jog + 120)   jog continuo (a bancada renova o comando a cada ciclo); `stop` e `jog 0` encerram
  *   open                     abre as garras (estados NAO_REF, PRONTO e FIM); ref e goto exigem garras abertas
  *   goto                     reposiciona o carro na abertura de ensaio (em PRONTO); fixar e ensaiar exigem estar nela
  *   st                        estado, fase do sequenciador, posição relativa ao zero, garras
@@ -50,6 +50,7 @@ void bench_cli_tick(bench_cli_t *b);                        /* avisa o fim do mo
 
 /* analisadores expostos para teste */
 bool bench_parse_steps(const char *s, int32_t *out);
+bool bench_parse_mmmin(const char *s, uint32_t *value_x100);   /* numero simples em mm/min (ate 2 casas), sem unidade */
 bool bench_parse_speed(const char *s, bool *is_hz, uint32_t *value_x100);   /* hz*100 ou mm/min*100 */
 
 #endif

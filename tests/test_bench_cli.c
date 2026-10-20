@@ -124,17 +124,20 @@ static void test_jog_command(void)
     cal_cli_t c; load_cell_t lc; cal_store_t st; stepper_ctl_t mv; bench_cli_t b;
     setup(&c, &lc, &st, &mv, &b);
     CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
-    send(&c, "jog + 60mm/min");
+    send(&c, "jog + 60");
     CHECK_EQ(bench_cli_take_cmd(&b), CMD_JOG_POS); CHECK_EQ(bench_cli_take_cmd(&b), CMD_JOG_POS);   /* renova a cada ciclo */
     CHECK_EQ(bench_cli_jog_speed(&b), 6000u);
-    send(&c, "jog - 2.5mm/min");
+    send(&c, "jog - 2.5");
     CHECK_EQ(bench_cli_take_cmd(&b), CMD_JOG_NEG); CHECK_EQ(bench_cli_jog_speed(&b), 250u);
     send(&c, "ack"); CHECK_EQ(bench_cli_take_cmd(&b), CMD_ACK); CHECK_EQ(bench_cli_take_cmd(&b), CMD_JOG_NEG);
     bench_cli_jog_cancel(&b); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
-    send(&c, "jog + 60mm/min"); send(&c, "stop"); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
-    send(&c, "jog + 60mm/min"); send(&c, "jog 0"); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
-    send(&c, "jog * 60mm/min"); CHECK(strstr(g_out, "uso: jog") != 0); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog + 60"); send(&c, "stop"); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog + 60"); send(&c, "jog 0"); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog * 60"); CHECK(strstr(g_out, "uso: jog") != 0); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
     send(&c, "jog + 400hz"); CHECK(strstr(g_out, "uso: jog") != 0); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog + 60mm/min"); CHECK(strstr(g_out, "uso: jog") != 0); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    uint32_t x; CHECK(bench_parse_mmmin("120", &x) && x == 12000u); CHECK(bench_parse_mmmin("0.5", &x) && x == 50u);
+    CHECK(!bench_parse_mmmin("", &x)); CHECK(!bench_parse_mmmin("5x", &x)); CHECK(!bench_parse_mmmin("-5", &x));
     send(&c, "jog +"); CHECK(strstr(g_out, "uso: jog") != 0);
 }
 

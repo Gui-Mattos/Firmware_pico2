@@ -69,6 +69,15 @@ bool bench_parse_speed(const char *s, bool *is_hz, uint32_t *value_x100)
     return true;
 }
 
+bool bench_parse_mmmin(const char *s, uint32_t *value_x100)
+{
+    const char *rest;
+    uint32_t v;
+    if (s == 0 || !parse_x100(s, &v, &rest) || *rest != '\0') { return false; }
+    *value_x100 = v;
+    return true;
+}
+
 static void usage(void)
 {
     hal_log("bancada: gap [mm] | goto | jog | open | mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos (abertura, se referenciado) | meter | in | st | ack | ena 0|1\n");
@@ -247,18 +256,17 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
         b->pending = CMD_ACK;
         hal_log("reconhecimento pedido\n");
     } else if (strcmp(argv[0], "jog") == 0) {
-        bool hz;
         uint32_t v = 0u;
         if (argc == 2 && strcmp(argv[1], "0") == 0) {
             b->jog_dir = 0;
             stepper_ctl_stop(b->mv);
             hal_log("jog encerrado\n");
         } else if (argc == 3 && (argv[1][0] == '+' || argv[1][0] == '-') && argv[1][1] == '\0' &&
-                   bench_parse_speed(argv[2], &hz, &v) && !hz) {
+                   bench_parse_mmmin(argv[2], &v)) {
             b->jog_dir = (argv[1][0] == '+') ? 1 : -1;
             b->jog_speed_x100 = v;
         } else {
-            hal_log("uso: jog + 60mm/min | jog - 60mm/min | jog 0\n");
+            hal_log("uso: jog + 60 | jog - 60 | jog 0   (velocidade em mm/min)\n");
         }
     } else if (strcmp(argv[0], "open") == 0) {
         b->pending = CMD_OPEN_GRIPS;
