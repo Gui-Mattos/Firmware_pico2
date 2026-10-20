@@ -71,7 +71,7 @@ bool bench_parse_speed(const char *s, bool *is_hz, uint32_t *value_x100)
 
 static void usage(void)
 {
-    hal_log("bancada: gap [mm] | goto | open | mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos (abertura, se referenciado) | meter | in | st | ack | ena 0|1\n");
+    hal_log("bancada: gap [mm] | goto | jog | open | mov <passos> <400hz|20mm/min> [acc passos/s2] | stop | pos (abertura, se referenciado) | meter | in | st | ack | ena 0|1\n");
     hal_log("         ref | clamp | test | abort | return\n");
 }
 
@@ -223,6 +223,7 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
     if (strcmp(argv[0], "mov") == 0) {
         cmd_mov(b, argc, argv);
     } else if (strcmp(argv[0], "stop") == 0) {
+        b->jog_dir = 0;
         stepper_ctl_stop(b->mv);
         hal_log("parada imediata; posicao %ld passos\n", (long)hal_stepper_position());
     } else if (strcmp(argv[0], "pos") == 0) {
@@ -245,6 +246,20 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
     } else if (strcmp(argv[0], "ack") == 0) {
         b->pending = CMD_ACK;
         hal_log("reconhecimento pedido\n");
+    } else if (strcmp(argv[0], "jog") == 0) {
+        bool hz;
+        uint32_t v = 0u;
+        if (argc == 2 && strcmp(argv[1], "0") == 0) {
+            b->jog_dir = 0;
+            stepper_ctl_stop(b->mv);
+            hal_log("jog encerrado\n");
+        } else if (argc == 3 && (argv[1][0] == '+' || argv[1][0] == '-') && argv[1][1] == '\0' &&
+                   bench_parse_speed(argv[2], &hz, &v) && !hz) {
+            b->jog_dir = (argv[1][0] == '+') ? 1 : -1;
+            b->jog_speed_x100 = v;
+        } else {
+            hal_log("uso: jog + 60mm/min | jog - 60mm/min | jog 0\n");
+        }
     } else if (strcmp(argv[0], "open") == 0) {
         b->pending = CMD_OPEN_GRIPS;
     } else if (strcmp(argv[0], "goto") == 0) {
@@ -281,8 +296,11 @@ bool bench_cli_command(void *ctx, int argc, char **argv)
 
 machine_cmd_t bench_cli_take_cmd(bench_cli_t *b)
 {
-    const machine_cmd_t c = b->pending;
+    machine_cmd_t c = b->pending;
     b->pending = CMD_NONE;
+    if (c == CMD_NONE && b->jog_dir != 0) {
+        c = (b->jog_dir > 0) ? CMD_JOG_POS : CMD_JOG_NEG;
+    }
     return c;
 }
 
@@ -295,6 +313,16 @@ void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const
     b->sq = sq;
     b->state = ST_INIT;
     b->last = MV_IDLE;
+}
+
+uint32_t bench_cli_jog_speed(const bench_cli_t *b)
+{
+    return b->jog_speed_x100;
+}
+
+void bench_cli_jog_cancel(bench_cli_t *b)
+{
+    b->jog_dir = 0;
 }
 
 void bench_cli_set_state(bench_cli_t *b, machine_state_t s)

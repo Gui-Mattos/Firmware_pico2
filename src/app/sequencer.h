@@ -28,7 +28,8 @@ typedef enum {
     SQ_TEST_ENDED,
     SQ_RETURN_RUN,
     SQ_RETURN_DONE,
-    SQ_POSITION         /* reposicionamento em PRONTO */
+    SQ_POSITION,        /* reposicionamento em PRONTO */
+    SQ_JOG              /* jog com homem-morto (PRONTO ou FALHA) */
 } seq_phase_t;
 
 typedef struct {
@@ -66,6 +67,8 @@ typedef struct {
     bool     was_dropping;
     int32_t  pos_fmax_steps, pos_drop_steps;
     float    last_fmax;
+    bool     jog_fwd;
+    uint32_t jog_t_ms;          /* instante da ultima renovacao do jog */
     bool     no_sample_event;   /* true por um ciclo: ensaio andou NO_SAMPLE_MM sem força */
     bool     no_sample_sent;
     seq_result_t result;
@@ -80,6 +83,10 @@ void seq_apply(sequencer_t *s, uint32_t actions);
 
 /* Abertura de ensaio (GAP_MIN_MM..GAP_MAX_MM). Vale a partir da próxima referência ou retorno. false se fora da faixa ou se
  * o sequenciador estiver ocupado. */
+typedef enum { JOG_OK = 0, JOG_BAD_STATE, JOG_BAD_SPEED, JOG_BLOCKED, JOG_BUSY } jog_result_t;
+/* Inicia ou renova o jog (comando JOG_POS/NEG aceito pela maquina de estados). A velocidade vale na partida; renovar com a
+ * mesma direcao so renova o homem-morto. Direcao oposta: para e parte na nova direcao. */
+jog_result_t seq_jog(sequencer_t *s, machine_state_t state, bool forward, uint32_t speed_mm_min_x100);
 int32_t seq_ready_target(const sequencer_t *s);   /* posicao absoluta (passos) da abertura de ensaio atual */
 bool seq_set_gap_mm(sequencer_t *s, uint32_t mm);
 float seq_position_mm(const sequencer_t *s);   /* posição em mm em relação ao zero do sensor */

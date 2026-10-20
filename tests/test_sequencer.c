@@ -372,8 +372,97 @@ static void test_clamp_refused_off_gap_then_goto(void)
     tick(CMD_CLAMP); CHECK_EQ(U.state, ST_CLAMPING); CHECK(hal_grips_get());   /* na abertura: fixa */
 }
 
+/* ---- jog ---- */
+static jog_result_t jog(machine_cmd_t c, uint32_t v)
+{
+    sup_env_t e = { 0 };
+    e.cmd = c; e.jog_speed_x100 = v;
+    sim_advance_us(1000); now_ms++; t_us += 1000;
+    e.now_ms = now_ms; e.force_valid = true; e.sample_id_ok = true;
+    e.raw.ref = !(sensor_exists && fs_pos >= S0 && fs_pos <= S0 + 8 * (int32_t)STEPS_PER_MM);
+    e.raw.limit_max = fs_pos >= limit_max_pos; e.raw.limit_min = fs_pos <= limit_min_pos;
+    sup_tick(&U, &e);
+    return U.jog;
+}
+
+static void test_jog_deadman_and_speed(void)
+{
+    to_not_ref(); do_ref();
+    run(10);
+    const int32_t p0 = fs_pos;
+    CHECK_EQ(jog(CMD_JOG_NEG, 6000), JOG_OK);
+    CHECK_EQ(U.sq.phase, SQ_JOG);
+    CHECK_EQ(U.state, ST_READY);
+    for (int i = 0; i < 2000; i++) { CHECK_EQ(jog(CMD_JOG_NEG, 6000), JOG_OK); }    /* renovando por 2 s */
+    CHECK(stepper_ctl_busy(&U.mv));
+    const double mm = (double)(p0 - fs_pos) / (double)STEPS_PER_MM;               /* 60 mm/min ~ 2 mm em 2 s */
+    CHECK(mm > 1.5 && mm < 2.1);
+    /* novo comando de outro tipo durante o jog: recusado pela maquina (positioning) */
+    tick(CMD_REF); CHECK_EQ(U.state, ST_READY);
+    for (uint32_t i = 0; i < JOG_TIMEOUT_MS + 5; i++) { tick(CMD_NONE); }                 /* sem renovar: para */
+    CHECK(!stepper_ctl_busy(&U.mv));
+    CHECK_EQ(U.sq.phase, SQ_IDLE);
+    const int32_t p1 = fs_pos; run(100); CHECK_EQ(fs_pos, p1);
+    /* o carro saiu da abertura de ensaio: fixar recusado ate o goto */
+    tick(CMD_CLAMP); CHECK_EQ(U.state, ST_READY);
+    /* jog para o outro lado, rapido */
+    for (int i = 0; i < 1000; i++) { CHECK_EQ(jog(CMD_JOG_POS, 30000), JOG_OK); }
+    CHECK(fs_pos > p1 + 3 * (int32_t)STEPS_PER_MM);                                  /* 300 mm/min = 5 mm/s, menos a rampa */
+    /* inversao com o carro em movimento */
+    const int32_t pi = fs_pos;
+    CHECK_EQ(jog(CMD_JOG_NEG, 3000), JOG_OK);
+    CHECK_EQ(U.sq.phase, SQ_JOG);
+    for (int i = 0; i < 1500; i++) { jog(CMD_JOG_NEG, 3000); }
+    CHECK(fs_pos < pi);                                                              /* inverteu de verdade */
+    run(JOG_TIMEOUT_MS + 5);
+    CHECK_EQ(U.sq.phase, SQ_IDLE);
+}
+
+static void test_jog_speed_limits_and_states(void)
+{
+    to_not_ref();
+    CHECK_EQ(jog(CMD_JOG_POS, 6000), JOG_OK);                    /* NAO_REF: a maquina recusa antes de chegar ao sequenciador */
+    CHECK_EQ(U.cmd_result, RES_REJECTED_STATE); CHECK(!stepper_ctl_busy(&U.mv));
+    do_ref(); run(10);
+    CHECK_EQ(jog(CMD_JOG_NEG, 99), JOG_BAD_SPEED); CHECK_EQ(U.cmd_result, RES_BAD_PARAM);
+    CHECK_EQ(jog(CMD_JOG_NEG, 30001), JOG_BAD_SPEED);
+    CHECK_EQ(jog(CMD_JOG_NEG, 0), JOG_BAD_SPEED);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    CHECK_EQ(jog(CMD_JOG_NEG, JOG_MIN_MM_MIN_X100), JOG_OK);       /* 1 mm/min: a mais lenta */
+    run(300);
+    CHECK(stepper_ctl_busy(&U.mv));
+    tick(CMD_ABORT);                                              /* abortar encerra o jog */
+    CHECK(!stepper_ctl_busy(&U.mv));
+    CHECK_EQ(U.sq.phase, SQ_IDLE);
+    /* durante o reposicionamento o jog e recusado */
+    CHECK(seq_set_gap_mm(&U.sq, 60));
+    tick(CMD_GOTO_GAP); run(10);
+    CHECK_EQ(jog(CMD_JOG_POS, 6000), JOG_BUSY); CHECK_EQ(U.cmd_result, RES_BUSY);
+    tick(CMD_ABORT);
+}
+
+static void test_jog_limit_then_release_in_fault(void)
+{
+    to_not_ref(); do_ref(); run(10);
+    limit_min_pos = fs_pos - 3 * (int32_t)STEPS_PER_MM;
+    for (int i = 0; i < 20000 && U.state != ST_FAULT; i++) { jog(CMD_JOG_NEG, 30000); }
+    CHECK_EQ(U.state, ST_FAULT);
+    CHECK((U.sf.latched & SAFE_F_LIMIT_MIN) != 0u);
+    CHECK(!stepper_ctl_busy(&U.mv));
+    run(5);
+    CHECK_EQ(jog(CMD_JOG_NEG, 3000), JOG_BLOCKED);                 /* para o limite nao */
+    CHECK_EQ(jog(CMD_JOG_POS, 6001), JOG_BAD_SPEED);               /* em FALHA ate 60 mm/min */
+    const int32_t p = fs_pos;
+    for (int i = 0; i < 3000; i++) { CHECK_EQ(jog(CMD_JOG_POS, 6000), JOG_OK); }   /* sentido que libera */
+    CHECK(fs_pos > p + 2 * (int32_t)STEPS_PER_MM);
+    CHECK_EQ(U.state, ST_FAULT);
+}
+
 int main(void)
 {
+    RUN(test_jog_deadman_and_speed);
+    RUN(test_jog_speed_limits_and_states);
+    RUN(test_jog_limit_then_release_in_fault);
     RUN(test_clamp_refused_off_gap_then_goto);
     RUN(test_gap_setting);
     RUN(test_ref_normal_and_repeatable);

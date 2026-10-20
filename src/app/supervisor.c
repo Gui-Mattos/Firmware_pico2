@@ -44,4 +44,14 @@ void sup_tick(supervisor_t *u, const sup_env_t *env)
     u->last_cmd = env->cmd;
     u->cmd_result = mo.result;
     seq_apply(&u->sq, mo.actions);
+    u->jog = JOG_OK;
+    if ((env->cmd == CMD_JOG_POS || env->cmd == CMD_JOG_NEG) && mo.result == RES_ACCEPTED) {
+        u->jog = seq_jog(&u->sq, u->state, env->cmd == CMD_JOG_POS, env->jog_speed_x100);
+        switch (u->jog) {
+        case JOG_OK:        break;
+        case JOG_BAD_SPEED: u->cmd_result = RES_BAD_PARAM; break;
+        case JOG_BUSY:      u->cmd_result = RES_BUSY; break;
+        default:            u->cmd_result = RES_REJECTED_STATE; break;
+        }
+    }
 }

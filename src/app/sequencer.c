@@ -33,7 +33,7 @@ int32_t seq_ready_target(const sequencer_t *s)
 bool seq_set_gap_mm(sequencer_t *s, uint32_t mm)
 {
     const bool running = (s->phase >= SQ_REF_SEARCH && s->phase <= SQ_REF_GOTO_READY) || s->phase == SQ_TEST_RUN ||
-                         s->phase == SQ_RETURN_RUN || s->phase == SQ_POSITION;
+                         s->phase == SQ_RETURN_RUN || s->phase == SQ_POSITION || s->phase == SQ_JOG;
     if (mm < GAP_MIN_MM || mm > GAP_MAX_MM || running) {
         return false;
     }
@@ -203,7 +203,11 @@ void seq_update(sequencer_t *s, machine_state_t state, const seq_env_t *env, mac
     const bool test_phase = (s->phase == SQ_TEST_RUN || s->phase == SQ_TEST_ENDED);
     const bool ret_phase = (s->phase == SQ_RETURN_RUN || s->phase == SQ_RETURN_DONE);
     if ((ref_phase && state != ST_REFERENCING) || (test_phase && state != ST_TEST) || (ret_phase && state != ST_RETURN) ||
-        (s->phase == SQ_POSITION && state != ST_READY)) {
+        (s->phase == SQ_POSITION && state != ST_READY) ||
+        (s->phase == SQ_JOG && state != ST_READY && state != ST_FAULT)) {
+        if (s->phase == SQ_JOG) {
+            stepper_ctl_stop(s->mv);
+        }
         s->phase = SQ_IDLE;
     }
     ref_update(s, env);
@@ -219,7 +223,12 @@ void seq_update(sequencer_t *s, machine_state_t state, const seq_env_t *env, mac
     if (s->phase == SQ_POSITION && !stepper_ctl_busy(s->mv)) {
         s->phase = SQ_IDLE;          /* terminou (ou parou): at_gap_pos diz se chegou */
     }
-    in->positioning = (s->phase == SQ_POSITION);
+    if (s->phase == SQ_JOG &&
+        (!stepper_ctl_busy(s->mv) || (uint32_t)(env->now_ms - s->jog_t_ms) > JOG_TIMEOUT_MS)) {
+        stepper_ctl_stop(s->mv);     /* soltou o comando, chegou ao fim do curso planejado ou foi interrompido */
+        s->phase = SQ_IDLE;
+    }
+    in->positioning = (s->phase == SQ_POSITION || s->phase == SQ_JOG);
     in->grips_cmd_closed = s->grips_closed;
     in->referenced = s->referenced;
     in->at_gap_pos = s->referenced && !stepper_ctl_busy(s->mv) &&
@@ -291,6 +300,39 @@ void seq_apply(sequencer_t *s, uint32_t actions)
     }
 }
 
+jog_result_t seq_jog(sequencer_t *s, machine_state_t state, bool forward, uint32_t speed_mm_min_x100)
+{
+    if (!machine_jog_allowed(state)) {
+        return JOG_BAD_STATE;
+    }
+    const uint32_t vmax = (state == ST_FAULT) ? JOG_MAX_MM_MIN_X100 : JOG_MAX_READY_MM_MIN_X100;
+    if (speed_mm_min_x100 < JOG_MIN_MM_MIN_X100 || speed_mm_min_x100 > vmax) {
+        return JOG_BAD_SPEED;
+    }
+    if (s->phase == SQ_JOG && stepper_ctl_busy(s->mv)) {
+        if (s->jog_fwd == forward) {
+            s->jog_t_ms = s->now_ms;          /* renovacao do homem-morto */
+            return JOG_OK;
+        }
+        stepper_ctl_stop(s->mv);              /* inversao: para e parte no outro sentido */
+        s->phase = SQ_IDLE;
+    }
+    if (s->phase != SQ_IDLE || stepper_ctl_busy(s->mv)) {
+        return JOG_BUSY;
+    }
+    if (!safety_jog_allowed(s->sf, forward)) {
+        return JOG_BLOCKED;
+    }
+    const int32_t n = mm_to_steps(JOG_RUN_MM);
+    if (!start_move(s, forward ? n : -n, speed_mm_min_x100)) {
+        return JOG_BLOCKED;
+    }
+    s->phase = SQ_JOG;
+    s->jog_fwd = forward;
+    s->jog_t_ms = s->now_ms;
+    return JOG_OK;
+}
+
 float seq_position_mm(const sequencer_t *s)
 {
     return steps_to_mm(hal_stepper_position() - s->zero_steps);
@@ -312,6 +354,7 @@ const char *seq_phase_name(seq_phase_t p)
     case SQ_RETURN_RUN:     return "retorno";
     case SQ_RETURN_DONE:    return "retorno: chegou";
     case SQ_POSITION:       return "reposicionando";
+    case SQ_JOG:            return "jog";
     default:                return "?";
     }
 }

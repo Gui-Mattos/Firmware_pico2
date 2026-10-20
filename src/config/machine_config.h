@@ -29,7 +29,13 @@
 #define RUPTURE_DROP_FRACTION 0.10f   /* queda de 10% abaixo do máximo */
 #define RUPTURE_CONFIRM_US    2000000u /* queda mantida por 2 s (decisão do usuário, 15/10/2026) */
 #define RUPTURE_MIN_FORCE_N   1.0f    /* ignora ruído com máximo ainda pequeno (proposta) */
-#define JOG_MAX_MM_MIN_X100   6000u   /* 60,00 mm/min (proposta) */
+#define JOG_MAX_MM_MIN_X100   6000u   /* 60,00 mm/min: teto do jog em FALHA */
+/* Jog (usado na calibracao da celula): o operador escolhe a velocidade. O mestre precisa renovar o comando; sem renovacao
+ * por JOG_TIMEOUT_MS o carro para (homem-morto). */
+#define JOG_MIN_MM_MIN_X100    100u   /* 1,00 mm/min */
+#define JOG_MAX_READY_MM_MIN_X100 30000u   /* 300 mm/min em PRONTO */
+#define JOG_TIMEOUT_MS         500u
+#define JOG_RUN_MM             500u   /* distancia planejada; o jog para antes por soltar/limite */
 
 /* --- Célula de carga / HX711 (v0.2.0; valores a validar na bancada) --- */
 /* O módulo vem com RATE fixo em 80 SPS (sem pino acessível): a taxa de saída é 80 / decimação. */

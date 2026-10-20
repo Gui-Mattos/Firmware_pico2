@@ -11,6 +11,7 @@
  *   ref | clamp | test | abort | return   comandos da máquina de estados (referenciar, fixar, ensaiar, abortar, retornar)
  *   gap [mm]                 abertura entre as garras do ensaio (40..250, padrão 100)
  *   return                   (também em NAO_REF/PRONTO com zero válido) volta à abertura de ensaio sem nova referência e abre as garras
+ *   jog + <mm/min> | jog - <mm/min> | jog 0   jog continuo (a bancada renova o comando a cada ciclo); `stop` e `jog 0` encerram
  *   open                     abre as garras (estados NAO_REF, PRONTO e FIM); ref e goto exigem garras abertas
  *   goto                     reposiciona o carro na abertura de ensaio (em PRONTO); fixar e ensaiar exigem estar nela
  *   st                        estado, fase do sequenciador, posição relativa ao zero, garras
@@ -32,12 +33,16 @@ typedef struct {
     const inputs_ctl_t *inp;
     sequencer_t *sq;            /* pode ser nulo */
     machine_cmd_t pending;
+    int jog_dir;                /* 0 = sem jog; +1 / -1 = renova o jog a cada ciclo (so na bancada, no lugar do mestre) */
+    uint32_t jog_speed_x100;
     machine_state_t state;
     mv_state_t last;
     uint32_t planned;
 } bench_cli_t;
 
 void bench_cli_init(bench_cli_t *b, stepper_ctl_t *mv, const safety_t *sf, const inputs_ctl_t *inp, sequencer_t *sq);
+uint32_t bench_cli_jog_speed(const bench_cli_t *b);
+void bench_cli_jog_cancel(bench_cli_t *b);                  /* a maquina recusou o jog */
 machine_cmd_t bench_cli_take_cmd(bench_cli_t *b);          /* comando pedido pela bancada (CMD_ACK) e limpa */
 void bench_cli_set_state(bench_cli_t *b, machine_state_t s);
 bool bench_cli_command(void *ctx, int argc, char **argv);   /* gancho do cal_cli: true se tratou o comando */

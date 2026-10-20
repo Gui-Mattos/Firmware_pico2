@@ -2,6 +2,13 @@
 
 Formato: uma seção por versão (tag do git). v0.x = desenvolvimento antes da primeira versão funcional completa (v1.0).
 
+## v0.5.1 (2026-10-19)
+- **Jog** (usado na calibração da célula de carga; o operador escolhe a velocidade): comandos JOG_POS (6) e JOG_NEG (7) da máquina de estados, aceitos em PRONTO e FALHA. A velocidade viaja junto com o comando (`jog_speed_x100`; o registrador será definido no passo do Modbus). Faixa: 1 a 300 mm/min em PRONTO; em FALHA até 60 mm/min. Fora da faixa: `RES_BAD_PARAM`; carro ocupado (reposicionando): `RES_BUSY`; sentido bloqueado pela segurança: recusado.
+- **Homem-morto na Pico**: o mestre precisa renovar o comando; sem renovação por 500 ms (`JOG_TIMEOUT_MS`) o carro para. Renovar com a mesma direção só renova; direção oposta para e parte no outro sentido. Abortar ou falha encerra o jog. Durante o jog `ref`, `clamp`, `goto` etc. são recusados; depois do jog o carro está fora da abertura de ensaio: `goto` ou `return`.
+- Bancada: `jog + 60mm/min`, `jog - 60mm/min`, `jog 0` (a bancada renova o comando a cada ciclo, no lugar do mestre; `stop` também encerra).
+- `open` (código 10): **aprovado pelo usuário em 19/10/2026**. Garras: **sem pressostato** (decisão do usuário): a pressão é vista num manômetro com regulador de fluxo; o tempo fixo de 500 ms continua valendo.
+- Testes de PC: `sequencer` 6.2 mil verificações (jog: homem-morto, inversão, velocidades, estados, limite e liberação em FALHA), `bench_cli` 91. Mutações plantadas no jog pegas (1 equivalente: a checagem de segurança repetida em `start_move`).
+
 ## v0.5.0 (2026-10-19)
 - **Sequenciador** (`app/sequencer`) e **supervisor** (`app/supervisor`, o ciclo de 1 ms tirado do `main` para ser testável no PC). A máquina de estados continua pura; o sequenciador executa as ações dela com o motor e as garras e devolve os eventos (referência feita/falhou, garras fechadas, zero e pré-carga OK, fim do ensaio, chegada ao repouso).
 - **Referenciamento** (decisão do usuário): sentido + a 300 mm/min até o sensor; recua a 60 mm/min até soltar o sensor e mais 1,00 mm; volta a 60 mm/min até o sensor; a posição em que o sensor fecha é o ZERO. Se já estiver sobre o sensor, só recua. Falha (vira FALHA, ACK leva a NAO_REF): sensor não achado em 500 mm, não soltou em 20 mm, não achado na aproximação de 25 mm, ou movimento recusado.

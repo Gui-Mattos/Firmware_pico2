@@ -119,6 +119,25 @@ static void test_pos_shows_opening_when_referenced(void)
     g_pos = 1000 - 260 * (int32_t)STEPS_PER_MM; send(&c, "pos"); CHECK(strstr(g_out, "abertura 40.000 mm") != 0);
 }
 
+static void test_jog_command(void)
+{
+    cal_cli_t c; load_cell_t lc; cal_store_t st; stepper_ctl_t mv; bench_cli_t b;
+    setup(&c, &lc, &st, &mv, &b);
+    CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog + 60mm/min");
+    CHECK_EQ(bench_cli_take_cmd(&b), CMD_JOG_POS); CHECK_EQ(bench_cli_take_cmd(&b), CMD_JOG_POS);   /* renova a cada ciclo */
+    CHECK_EQ(bench_cli_jog_speed(&b), 6000u);
+    send(&c, "jog - 2.5mm/min");
+    CHECK_EQ(bench_cli_take_cmd(&b), CMD_JOG_NEG); CHECK_EQ(bench_cli_jog_speed(&b), 250u);
+    send(&c, "ack"); CHECK_EQ(bench_cli_take_cmd(&b), CMD_ACK); CHECK_EQ(bench_cli_take_cmd(&b), CMD_JOG_NEG);
+    bench_cli_jog_cancel(&b); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog + 60mm/min"); send(&c, "stop"); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog + 60mm/min"); send(&c, "jog 0"); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog * 60mm/min"); CHECK(strstr(g_out, "uso: jog") != 0); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog + 400hz"); CHECK(strstr(g_out, "uso: jog") != 0); CHECK_EQ(bench_cli_take_cmd(&b), CMD_NONE);
+    send(&c, "jog +"); CHECK(strstr(g_out, "uso: jog") != 0);
+}
+
 static void test_pos_and_meter(void)
 {
     cal_cli_t c; load_cell_t lc; cal_store_t st; stepper_ctl_t mv; bench_cli_t b; setup(&c, &lc, &st, &mv, &b);
@@ -183,6 +202,6 @@ static void test_unknown_still_help(void)
 
 int main(void)
 {
-    RUN(test_parsers); RUN(test_mov_ok); RUN(test_mov_rejections); RUN(test_pos_and_meter); RUN(test_pos_shows_opening_when_referenced); RUN(test_safety_gating_and_in_ack); RUN(test_ena_command); RUN(test_unknown_still_help);
+    RUN(test_parsers); RUN(test_mov_ok); RUN(test_mov_rejections); RUN(test_pos_and_meter); RUN(test_jog_command); RUN(test_pos_shows_opening_when_referenced); RUN(test_safety_gating_and_in_ack); RUN(test_ena_command); RUN(test_unknown_still_help);
     MU_DONE();
 }

@@ -133,6 +133,7 @@ int main(void)
         };
 #if TRACAO_BENCH_COMMANDS
         env.cmd = bench_cli_take_cmd(&g_bench);
+        env.jog_speed_x100 = bench_cli_jog_speed(&g_bench);
 #endif
         sup_tick(&g_sup, &env);
 
@@ -146,7 +147,15 @@ int main(void)
         if (env.cmd == CMD_ACK) {
             hal_log(g_sup.ack == 1 ? "falha reconhecida\n" : "reconhecimento recusado: a causa ainda esta presente\n");
         }
-        if (env.cmd != CMD_NONE && env.cmd != CMD_ACK) {
+        if (env.cmd == CMD_JOG_POS || env.cmd == CMD_JOG_NEG) {
+            if (g_sup.cmd_result != RES_ACCEPTED) {
+                hal_log("jog recusado (%s)\n", g_sup.jog == JOG_BAD_SPEED ? "velocidade fora da faixa" :
+                                              g_sup.jog == JOG_BUSY ? "carro ocupado" : "estado ou sentido bloqueado");
+#if TRACAO_BENCH_COMMANDS
+                bench_cli_jog_cancel(&g_bench);
+#endif
+            }
+        } else if (env.cmd != CMD_NONE && env.cmd != CMD_ACK) {
             hal_log("comando %d: %s\n", (int)env.cmd, g_sup.cmd_result == RES_ACCEPTED ? "aceito" : "RECUSADO neste estado");
         }
         const machine_state_t state = g_sup.state;

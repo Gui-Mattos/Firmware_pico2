@@ -19,6 +19,7 @@ typedef struct {
     uint64_t     sample_t_us;
     bool         sample_id_ok;
     machine_cmd_t cmd;
+    uint32_t     jog_speed_x100;   /* mm/min x100 do jog, junto com CMD_JOG_POS/NEG */
 } sup_env_t;
 
 typedef struct {
@@ -33,6 +34,7 @@ typedef struct {
     int           ack;         /* 0 = nenhum pedido, 1 = reconhecida, 2 = recusada */
     cmd_result_t  cmd_result;
     machine_cmd_t last_cmd;
+    jog_result_t  jog;         /* resultado do jog neste ciclo (so com CMD_JOG_*) */
 } supervisor_t;
 
 void sup_init(supervisor_t *u);
