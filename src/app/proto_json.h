@@ -27,6 +27,8 @@ typedef enum {
     PK_STATUS,      /* pede um "st" imediato */
     PK_HB,          /* sinal de vida da GUI */
     PK_TARE,        /* tara da célula de carga (regras em tare_guard.h) */
+    PK_CAL,         /* linha do CLI de calibração (só show, cap, rate, tare, cal ...); "ts" = data/hora para o cal save */
+    PK_CAL_INFO,    /* pede a mensagem "cal" (estado da calibração) */
     PK_INVALID      /* linha JSON mal formada ou comando desconhecido */
 } proto_kind_t;
 
@@ -36,6 +38,8 @@ typedef struct {
     machine_cmd_t mcmd;        /* PK_MACHINE e PK_JOG (CMD_JOG_POS/NEG) */
     uint32_t      speed_x100;  /* PK_JOG: mm/min x100 */
     uint32_t      gap_mm;      /* PK_GAP */
+    char          line[PROTO_CAL_LINE_MAX];   /* PK_CAL */
+    uint32_t      ts;          /* PK_CAL: s desde 1970 (UTC); 0 se ausente */
     const char   *name;        /* nome canônico do comando, para o "ack" (texto fixo) */
     const char   *why;         /* PK_INVALID: motivo (texto fixo) */
 } proto_cmd_t;
@@ -118,6 +122,29 @@ int proto_fmt_ack(char *b, size_t n, uint32_t id, const char *name, bool ok, int
 int proto_fmt_state(char *b, size_t n, uint32_t ms, int from, int to);
 int proto_fmt_fault(char *b, size_t n, uint32_t ms, const char *name, uint32_t bit);
 int proto_fmt_result(char *b, size_t n, uint32_t ms, const proto_result_t *r);
+
+typedef struct {
+    uint32_t    capacity_g;
+    uint32_t    sps;
+    bool        valid;          /* calibração aplicada (RAM) */
+    uint32_t    mass_g;         /* massa da calibração aplicada */
+    int32_t     zero_raw;
+    int32_t     span_raw;
+    float       counts_per_kgf;
+    float       tare_n;
+    bool        stored;         /* há registro na flash */
+    bool        unsaved;        /* calibração nova aplicada e ainda não gravada */
+    uint32_t    count;          /* calibrações gravadas */
+    uint32_t    ts[3];          /* datas das 3 últimas (s desde 1970), a mais recente primeiro; 0 = sem data */
+    const char *busy;           /* "zero", "span" ou NULL (sem captura) */
+    uint32_t    prog;           /* amostras capturadas */
+    uint32_t    of;             /* amostras da captura */
+    bool        mass_set;       /* 'cal mass' feito */
+    uint32_t    mass_sel_g;     /* massa escolhida para a calibração em andamento */
+    bool        zero_ok;        /* 'cal zero' feito */
+} proto_cal_info_t;
+
+int proto_fmt_cal(char *b, size_t n, const proto_cal_info_t *c);
 
 const char *proto_result_why(cmd_result_t r);   /* texto curto para o "ack" */
 

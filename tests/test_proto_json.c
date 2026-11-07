@@ -46,6 +46,42 @@ static void test_tare_command(void)
     CHECK(!ok);
 }
 
+static void test_cal_commands(void)
+{
+    bool ok;
+    proto_cmd_t c = parse("{\"t\":\"cmd\",\"id\":4,\"c\":\"cal\",\"line\":\"cal save\",\"ts\":1794000000}", &ok);
+    CHECK(ok);
+    CHECK_EQ(c.kind, PK_CAL);
+    CHECK(strcmp(c.line, "cal save") == 0);
+    CHECK_EQ(c.ts, 1794000000u);
+    c = parse("{\"t\":\"cmd\",\"c\":\"cal\",\"line\":\"cal mass 20kg\"}", &ok);
+    CHECK(ok); CHECK_EQ(c.ts, 0); CHECK(strcmp(c.line, "cal mass 20kg") == 0);
+    c = parse("{\"t\":\"cmd\",\"c\":\"cal\",\"line\":\"mov 1000\"}", &ok);      /* bancada: recusado */
+    CHECK(!ok); CHECK(strcmp(c.why, "comando_de_calibracao_invalido") == 0);
+    c = parse("{\"t\":\"cmd\",\"c\":\"cal\"}", &ok);
+    CHECK(!ok); CHECK(strcmp(c.why, "linha_invalida") == 0);
+    c = parse("{\"t\":\"cmd\",\"c\":\"cal\",\"line\":\"cal span 1234567890123456789012345678901234\"}", &ok);
+    CHECK(!ok); CHECK(strcmp(c.why, "linha_invalida") == 0);                 /* longa demais para o CLI */
+    c = parse("{\"t\":\"cmd\",\"c\":\"cal\",\"line\":\"show\",\"ts\":-5}", &ok);
+    CHECK(!ok);
+    c = parse("{\"t\":\"cmd\",\"c\":\"cal_info\"}", &ok);
+    CHECK(ok); CHECK_EQ(c.kind, PK_CAL_INFO);
+
+    char b[PROTO_OUT_MAX];
+    proto_cal_info_t ci = { .capacity_g = 36000, .sps = 80, .valid = true, .mass_g = 20000, .zero_raw = -33670,
+                            .span_raw = -2147483647, .counts_per_kgf = 99999999.9f, .tare_n = -99999.9f,
+                            .stored = true, .unsaved = true, .count = 4294967295u,
+                            .ts = { 4294967295u, 4294967295u, 4294967295u }, .busy = "span", .prog = 65535,
+                            .of = 65535, .mass_set = true, .mass_sel_g = 200000, .zero_ok = true };
+    int n = proto_fmt_cal(b, sizeof b, &ci);
+    CHECK(n > 0 && n < (int)PROTO_OUT_MAX);                               /* pior caso cabe */
+    CHECK(strstr(b, "\"busy\":\"span\"") != NULL);
+    CHECK(strstr(b, "\"ts\":[4294967295,4294967295,4294967295]") != NULL);
+    ci.busy = NULL;
+    n = proto_fmt_cal(b, sizeof b, &ci);
+    CHECK(n > 0 && strstr(b, "\"busy\":null,") != NULL);
+}
+
 static void test_jog_gap_and_others(void)
 {
     bool ok;
@@ -242,6 +278,7 @@ int main(void)
     RUN(test_machine_commands);
     RUN(test_jog_gap_and_others);
     RUN(test_tare_command);
+    RUN(test_cal_commands);
     RUN(test_invalid_lines);
     RUN(test_rx_routing);
     RUN(test_queue_full);

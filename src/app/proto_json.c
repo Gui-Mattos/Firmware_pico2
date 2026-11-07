@@ -1,4 +1,5 @@
 #include "proto_json.h"
+#include "cal_cli.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -217,6 +218,8 @@ static const cmd_entry_t k_cmds[] = {
     { "hello",    PK_HELLO,    CMD_NONE },
     { "status",   PK_STATUS,   CMD_NONE },
     { "tare",     PK_TARE,     CMD_NONE },
+    { "cal",      PK_CAL,      CMD_NONE },
+    { "cal_info", PK_CAL_INFO, CMD_NONE },
 };
 
 static bool invalid(proto_cmd_t *out, const char *why)
@@ -231,8 +234,9 @@ bool proto_parse_line(const char *line, proto_cmd_t *out)
     *out = (proto_cmd_t){ .kind = PK_INVALID, .name = "?", .why = "json_invalido" };
     char t[8] = "";
     char c[12] = "";
-    bool has_id = false, has_dir = false, has_v = false, has_mm = false;
-    int64_t id = 0, dir = 0, v = 0, mm = 0;
+    char cal_line[PROTO_CAL_LINE_MAX] = "";
+    bool has_id = false, has_dir = false, has_v = false, has_mm = false, has_line = false, line_long = false;
+    int64_t id = 0, dir = 0, v = 0, mm = 0, ts = 0;
 
     const char *s = line;
     skip_ws(&s);
@@ -257,11 +261,15 @@ bool proto_parse_line(const char *line, proto_cmd_t *out)
             s++;
             skip_ws(&s);
             if (*s == '"') {
-                char val[16];
+                char val[PROTO_CAL_LINE_MAX + 8u];
                 if (!parse_str(&s, val, sizeof val)) {
                     return false;
                 }
-                if (strcmp(key, "t") == 0) {
+                if (strcmp(key, "line") == 0) {
+                    has_line = true;
+                    line_long = strlen(val) >= sizeof cal_line;
+                    copy_trunc(cal_line, sizeof cal_line, val);
+                } else if (strcmp(key, "t") == 0) {
                     copy_trunc(t, sizeof t, val);
                 } else if (strcmp(key, "c") == 0) {
                     copy_trunc(c, sizeof c, val);
@@ -289,6 +297,8 @@ bool proto_parse_line(const char *line, proto_cmd_t *out)
                 } else if (strcmp(key, "mm") == 0) {
                     mm = x;
                     has_mm = true;
+                } else if (strcmp(key, "ts") == 0) {
+                    ts = x;
                 }
             }
             skip_ws(&s);
@@ -347,6 +357,18 @@ bool proto_parse_line(const char *line, proto_cmd_t *out)
         }
         out->mcmd = (dir > 0) ? CMD_JOG_POS : CMD_JOG_NEG;
         out->speed_x100 = (uint32_t)(v / 10);
+    } else if (e->kind == PK_CAL) {
+        if (!has_line || cal_line[0] == '\0' || line_long) {
+            return invalid(out, "linha_invalida");
+        }
+        if (!cal_cli_line_allowed(cal_line)) {
+            return invalid(out, "comando_de_calibracao_invalido");
+        }
+        if (ts < 0 || (ts % 1000) != 0 || ts / 1000 > (int64_t)UINT32_MAX) {
+            return invalid(out, "data_invalida");
+        }
+        copy_trunc(out->line, sizeof out->line, cal_line);
+        out->ts = (uint32_t)(ts / 1000);
     } else if (e->kind == PK_GAP) {
         if (!has_mm || mm <= 0 || (mm % 1000) != 0 || mm / 1000 > 10000) {
             return invalid(out, "abertura_invalida");
@@ -454,6 +476,21 @@ int proto_fmt_result(char *b, size_t n, uint32_t ms, const proto_result_t *r0)
                            ",\"travel\":%.4f,\"dur_ms\":%" PRIu32 ",\"gap\":%" PRIu32 "}",
                            ms, r0->end != NULL ? r0->end : "?", (double)r0->fmax_n, (double)r0->x_fmax_mm,
                            (double)r0->x_drop_mm, (double)r0->travel_mm, r0->dur_ms, r0->gap_mm);
+    return done(r, n);
+}
+
+int proto_fmt_cal(char *b, size_t n, const proto_cal_info_t *c)
+{
+    const int r = snprintf(
+        b, n,
+        "{\"t\":\"cal\",\"cap_g\":%" PRIu32 ",\"sps\":%" PRIu32 ",\"valid\":%s,\"mass_g\":%" PRIu32 ",\"zero\":%" PRId32
+        ",\"span\":%" PRId32 ",\"cpk\":%.1f,\"tare\":%.3f,\"stored\":%s,\"unsaved\":%s,\"n\":%" PRIu32
+        ",\"ts\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 "],\"busy\":%s%s%s,\"prog\":%" PRIu32 ",\"of\":%" PRIu32
+        ",\"mass_set\":%s,\"mass_sel_g\":%" PRIu32 ",\"zero_ok\":%s}",
+        c->capacity_g, c->sps, jbool(c->valid), c->mass_g, c->zero_raw, c->span_raw, (double)c->counts_per_kgf,
+        (double)c->tare_n, jbool(c->stored), jbool(c->unsaved), c->count, c->ts[0], c->ts[1], c->ts[2],
+        c->busy != NULL ? "\"" : "", c->busy != NULL ? c->busy : "null", c->busy != NULL ? "\"" : "", c->prog, c->of,
+        jbool(c->mass_set), c->mass_sel_g, jbool(c->zero_ok));
     return done(r, n);
 }
 

@@ -13,6 +13,7 @@
 #define PROTO_LINE_MAX           160u    /* maior linha aceita da GUI, com o terminador */
 #define PROTO_OUT_MAX            320u    /* maior linha enviada */
 #define PROTO_QUEUE_LEN          4u      /* comandos recebidos esperando o próximo ciclo */
+#define PROTO_CAL_LINE_MAX       40u     /* comando "cal": linha do CLI de calibração (= CAL_CLI_LINE_MAX) */
 #define PROTO_JOG_MAX_X100       100000u /* teto de sanidade da velocidade lida (1000 mm/min); a faixa real é do sequenciador */
 
 #endif

@@ -93,7 +93,7 @@ static void test_ref_normal_and_repeatable(void)
     CHECK(U.sq.referenced);
     CHECK(U.sq.zero_steps >= S0 && U.sq.zero_steps <= S0 + 40);       /* parou logo depois de fechar o sensor */
     CHECK_EQ(U.sf.latched, 0u);
-    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - 200 * (int32_t)STEPS_PER_MM);   /* abertura padrão 100 mm = 200 mm do sensor */
+    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - (int32_t)(REF_OPENING_MM - GAP_DEFAULT_MM) * (int32_t)STEPS_PER_MM);   /* abertura padrão 100 mm = 150 mm do sensor */
     CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
     CHECK(!stepper_ctl_busy(&U.mv));
     const int32_t z1 = U.sq.zero_steps;
@@ -325,26 +325,27 @@ static void test_gap_setting(void)
 {
     to_not_ref();
     CHECK_EQ(U.sq.gap_mm, GAP_DEFAULT_MM);
-    CHECK(!seq_set_gap_mm(&U.sq, 39)); CHECK(!seq_set_gap_mm(&U.sq, 251)); CHECK(!seq_set_gap_mm(&U.sq, 0));
+    CHECK(!seq_set_gap_mm(&U.sq, 39)); CHECK(!seq_set_gap_mm(&U.sq, GAP_MAX_MM + 1)); CHECK(!seq_set_gap_mm(&U.sq, 0));
+    CHECK(!seq_set_gap_mm(&U.sq, 250));               /* v0.6.1: 250 mm é a abertura no sensor; o máximo de ensaio é 210 */
     CHECK_EQ(U.sq.gap_mm, GAP_DEFAULT_MM);
-    CHECK(seq_set_gap_mm(&U.sq, 40)); CHECK(seq_set_gap_mm(&U.sq, 250));
+    CHECK(seq_set_gap_mm(&U.sq, 40)); CHECK(seq_set_gap_mm(&U.sq, GAP_MAX_MM));
     CHECK(seq_set_gap_mm(&U.sq, 180));
     do_ref();
-    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - 120 * (int32_t)STEPS_PER_MM);
+    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - (int32_t)(REF_OPENING_MM - 180u) * (int32_t)STEPS_PER_MM);
     CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
-    CHECK(seq_set_gap_mm(&U.sq, 250));                 /* ocioso: aceito; o carro nao se mexe */
+    CHECK(seq_set_gap_mm(&U.sq, GAP_MAX_MM));          /* ocioso: aceito; o carro nao se mexe */
     run(2);
     CHECK_EQ(U.state, ST_READY);
     tick(CMD_GOTO_GAP);
     CHECK_EQ(U.state, ST_READY); CHECK_EQ(U.sq.phase, SQ_POSITION);
     CHECK(!seq_set_gap_mm(&U.sq, 100));                /* ocupado */
     CHECK(run_until_phase(SQ_IDLE, 200000));
-    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - 50 * (int32_t)STEPS_PER_MM);
+    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - (int32_t)(REF_OPENING_MM - GAP_MAX_MM) * (int32_t)STEPS_PER_MM);
     CHECK(abs(fs_pos - U.sq.goto_target) <= SEQ_POS_TOL_STEPS);
     CHECK_EQ(U.state, ST_READY);
     CHECK(seq_set_gap_mm(&U.sq, 40));
     tick(CMD_GOTO_GAP); CHECK(run_until_phase(SQ_IDLE, 300000));
-    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - 260 * (int32_t)STEPS_PER_MM);
+    CHECK_EQ(U.sq.goto_target, U.sq.zero_steps - (int32_t)(REF_OPENING_MM - 40u) * (int32_t)STEPS_PER_MM);
     CHECK_EQ(U.sf.latched, 0u);
 }
 

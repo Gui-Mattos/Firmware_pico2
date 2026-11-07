@@ -108,6 +108,34 @@ static void proto_send_sample(const lc_sample_t *s)
     jsend(proto_fmt_sample(b, sizeof b, &ps), b);
 }
 
+/* Estado da calibração para a guia "Calibração" da GUI (v0.6.2). */
+static void proto_send_cal(void)
+{
+    const cal_data_t *cur = g_store.has_cur ? &g_store.cur : NULL;
+    const proto_cal_info_t ci = {
+        .capacity_g = g_lc.capacity_g,
+        .sps = lc_rate_sps(&g_lc),
+        .valid = lc_force_valid(&g_lc),
+        .mass_g = g_lc.cal.cal_mass_g,
+        .zero_raw = g_lc.cal.zero_raw,
+        .span_raw = g_lc.cal.span_raw,
+        .counts_per_kgf = g_lc.counts_per_kgf,
+        .tare_n = tare_offset_n(&g_lc),
+        .stored = cur != NULL,
+        .unsaved = g_cli.cal_new,
+        .count = cur != NULL ? cur->cal_count : 0u,
+        .ts = { cur != NULL ? cur->cal_ts[0] : 0u, cur != NULL ? cur->cal_ts[1] : 0u, cur != NULL ? cur->cal_ts[2] : 0u },
+        .busy = g_cli.kind == CLI_CAP_ZERO ? "zero" : g_cli.kind == CLI_CAP_SPAN ? "span" : NULL,
+        .prog = g_cli.kind != CLI_CAP_NONE ? g_cli.cap.n : 0u,
+        .of = g_cli.kind != CLI_CAP_NONE ? g_cli.cap.target : (uint32_t)CAL_CAPTURE_SAMPLES,
+        .mass_set = g_cli.mass_set,
+        .mass_sel_g = g_cli.mass_g,
+        .zero_ok = g_cli.zero_done,
+    };
+    char b[PROTO_OUT_MAX];
+    jsend(proto_fmt_cal(b, sizeof b, &ci), b);
+}
+
 static void proto_send_status(uint32_t now_ms)
 {
     const float x = seq_position_mm(&g_sup.sq);
@@ -148,10 +176,16 @@ static const char *jog_why(jog_result_t j)
 }
 #endif
 
+/* Abertura de ensaio gravada na flash (v0.6.1): lida no boot, aplicada depois do sup_init. */
+static uint16_t g_boot_gap_mm;
+static uint32_t g_gap_saved_mm;   /* valor que já está na flash (ou o padrão, se nunca foi gravado) */
+
 static void load_saved_settings(void)
 {
     cal_data_t d;
+    g_boot_gap_mm = 0u;
     if (cal_store_load(&g_store, &d) == CAL_LOAD_OK) {
+        g_boot_gap_mm = d.gap_mm;
         cal_cli_apply_data(&g_lc, &d);
         hal_log("config da flash (contador %lu): capacidade %lu g, %lu SPS, %s\n", (unsigned long)g_store.seq,
                 (unsigned long)g_lc.capacity_g, (unsigned long)lc_rate_sps(&g_lc),
@@ -180,6 +214,13 @@ int main(void)
     hal_grips_init();
     hal_inputs_init();
     sup_init(&g_sup);
+    if (g_boot_gap_mm != 0u && seq_set_gap_mm(&g_sup.sq, g_boot_gap_mm)) {
+        hal_log("abertura de ensaio da flash: %u mm\n", (unsigned)g_boot_gap_mm);
+    } else if (g_boot_gap_mm != 0u) {
+        hal_log("abertura gravada (%u mm) fora da faixa %u..%u: usando %u mm\n", (unsigned)g_boot_gap_mm, GAP_MIN_MM,
+                GAP_MAX_MM, (unsigned)g_sup.sq.gap_mm);
+    }
+    g_gap_saved_mm = g_boot_gap_mm != 0u ? g_boot_gap_mm : g_sup.sq.gap_mm;
 #if TRACAO_BENCH_COMMANDS
     hal_pulse_meter_init();
     bench_cli_init(&g_bench, &g_sup.mv, &g_sup.sf, &g_sup.inp, &g_sup.sq);
@@ -291,6 +332,17 @@ int main(void)
                 }
                 break;
             }
+            case PK_CAL:
+                /* a resposta em texto do CLI sai pelo log (a GUI mostra); o estado sai na mensagem "cal" */
+                if (pc->ts != 0u) {
+                    cal_cli_set_save_time(&g_cli, pc->ts);
+                }
+                proto_send_ack(pc, cal_cli_exec(&g_cli, pc->line), (int)RES_ACCEPTED, NULL);
+                proto_send_cal();
+                break;
+            case PK_CAL_INFO:
+                proto_send_cal();
+                break;
             case PK_INVALID:
                 proto_send_ack(pc, false, (int)RES_BAD_PARAM, pc->why);
                 break;
@@ -384,6 +436,18 @@ int main(void)
         /* durante o movimento a flash não pode ser apagada (trava o processador): o cal_cli vê ST_TEST */
         cal_cli_set_state(&g_cli, stepper_ctl_busy(&g_sup.mv) ? ST_TEST : state);
         cal_cli_tick(&g_cli);
+
+        /* Abertura de ensaio mudou (GUI ou bancada): grava na flash quando a flash pode ser usada (sem ensaio e com o
+         * carro parado). Uma tentativa por mudança; se falhar, o valor continua valendo até religar. */
+        if (g_sup.sq.gap_mm != g_gap_saved_mm && !stepper_ctl_busy(&g_sup.mv) && cal_cli_flash_allowed(state)) {
+            cal_data_t base;
+            cal_cli_data_from_lc(&g_lc, &base);
+            base.cal_valid = false;   /* flash vazia: só 'cal save' grava calibração */
+            const bool ok = cal_store_save_gap(&g_store, (uint16_t)g_sup.sq.gap_mm, &base);
+            hal_log(ok ? "abertura de ensaio %lu mm gravada na flash\n" : "ERRO ao gravar a abertura %lu mm na flash\n",
+                    (unsigned long)g_sup.sq.gap_mm);
+            g_gap_saved_mm = g_sup.sq.gap_mm;
+        }
 #if TRACAO_BENCH_COMMANDS
         bench_cli_set_state(&g_bench, state);
         bench_cli_tick(&g_bench);

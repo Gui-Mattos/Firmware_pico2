@@ -2,7 +2,28 @@
 
 Formato: uma seção por versão (tag do git). v0.x = desenvolvimento antes da primeira versão funcional completa (v1.0).
 
-## v0.6.0-dev (não publicada, 2026-10-25)
+## v0.6.2-dev (não publicada, 2026-11-07)
+- **Calibração pela GUI** (pedido do usuário: a telemetria pela serial não deixava calibrar pelo terminal). Comandos JSON `cal` (uma linha do CLI de calibração, só `show`, `cap`, `rate`, `tare`, `cal ...`; nunca os de bancada) e `cal_info`; mensagem `cal` com o estado estruturado (calibração aplicada, captura em andamento com progresso, etapa, contador e datas). `cal_cli_exec()` e `cal_cli_line_allowed()` (inline, para o `proto_json` usar sem depender do CLI).
+- **Contador de calibrações e data/hora das 3 últimas na flash**: registro do `cal_store` versão 2 (52 bytes: contador e 3 datas em s desde 1970, CRC no byte 48). O registro versão 1 (v0.6.1) continua sendo lido, sem perder calibração nem abertura; a próxima gravação já sai na versão 2. Um `cal save` só conta quando há calibração nova (zero e span aceitos); a data vem da GUI no comando (`ts`), porque a Pico não tem relógio. Pelo terminal a calibração fica "sem data". `cal save` e a gravação da abertura preservam o histórico; `cal erase` apaga tudo.
+- `show` mostra o número de calibrações gravadas e avisa se há calibração nova não gravada.
+- Testes de PC: `cal_store` 539 (versão 2, compatibilidade com a versão 1, histórico), `cal_cli` 157 (contador, data usada uma vez só, gravação sem calibração nova não conta, calibração recusada não fica pendente, linha da GUI com maiúsculas, comandos de bancada recusados), `proto_json` 122 (comandos `cal`/`cal_info`, pior caso da mensagem `cal`). 18 executáveis passando com ASan/UBSan; `main.c` com `-fsyntax-only -Wconversion -Werror`.
+- **A conferir na bancada:** calibrar a PW6C3 pela guia Calibração; contador e data depois de religar.
+
+## v0.6.1 (validada na bancada em 2026-11-07)
+- Bancada (usuário): depois de referenciar, a abertura entre as garras no sensor mede exatamente 250 mm; abertura de 180 mm escolhida e alcançada com medida exata. Abertura máxima de 210 mm autorizada pelo usuário.
+- Teste do cabo: a Pico reiniciava ao retirar a USB porque era alimentada só por ela (usuário, 07/11/2026). Não é falha do firmware.
+
+### Desenvolvimento (v0.6.1-dev)
+- **Abertura no sensor de referência: 250 mm** (era 300 mm; decisão do usuário, 07/11/2026). `REF_OPENING_MM` = 250. A posição de PRONTO continua zero - (abertura no sensor - abertura de ensaio): padrão 100 mm = 150 mm antes do sensor.
+- **Abertura de ensaio máxima: 210 mm** (era 250). O ensaio anda até 30 mm no sentido que abre e não pode chegar ao sensor: 250 - 30 - 10 mm de margem (`GAP_SENSOR_MARGIN_MM`). `_Static_assert` em `machine_config.h` impede uma combinação que passe do sensor. A faixa vai no `hello` (`gap_max`) e a GUI a usa. A abertura de 180 mm da norma (T-10, T-11) continua dentro da faixa.
+- **Abertura de ensaio gravada na flash** (pedido do usuário): usa os 2 bytes que eram reservados (e gravados em 0) do registro do `cal_store`, por isso a versão do registro não mudou e **a calibração já gravada continua válida** (registro antigo = abertura não definida = padrão 100 mm). Gravada quando muda (comando `gap` da GUI ou da bancada), assim que a flash pode ser usada: sem ensaio (INIT, NAO_REF, PRONTO, CONCLUIDO, FALHA) e com o carro parado. `cal save` preserva a abertura gravada; `cal erase` apaga tudo, inclusive ela. Lida no boot e aplicada depois do `sup_init`; valor fora da faixa é ignorado (fica o padrão e a flash é corrigida).
+- Testes de PC: `cal_store` com a abertura (codificação nos bytes 18–19, registro antigo, gravar a abertura sem mexer na calibração, `cal erase`), 395 verificações; `sequencer` e `bench_cli` com as aberturas calculadas a partir de `REF_OPENING_MM`. 18 executáveis passando com ASan/UBSan; `main.c` conferido com `-fsyntax-only -Wconversion -Werror`.
+- **A conferir na bancada:** depois de referenciar, a abertura real entre as garras no sensor é 250 mm (medir com régua/paquímetro); escolher uma abertura na GUI, desligar e religar: a mesma abertura volta (log `abertura de ensaio da flash: N mm`).
+
+## v0.6.0 (validada na bancada em 2026-11-07)
+- Bancada (usuário, 07/11/2026): jog pela GUI para ao soltar e ao retirar o cabo; GUI conectada por 1 h sem nenhuma amostra perdida; o ensaio continua sem o cabo; botão de tara funcionando.
+
+### Desenvolvimento (2026-10-25 a 2026-11-07)
 - **Protocolo JSON v1** pela USB CDC (`app/proto_json`, `config/proto_config.h`, especificação em `docs/protocolo-json-v1.md`), para a nova GUI em WPF. Uma mensagem por linha (NDJSON); linha que começa com `{` é do protocolo, as outras continuam indo para o CLI de texto.
 - Telemetria: `s` a cada amostra filtrada (80 Hz: força, bruto, posição, deslocamento desde o início do ensaio), `st` a 10 Hz (estado, fase, movimento, abertura atual, entradas, garras, falhas, célula, tempo de ensaio), `evt` (estado, falha), `res` (resultado do ensaio), `hello`.
 - Comandos: `ref`, `gap`, `goto`, `clamp`, `test`, `abort`, `return`, `open`, `ack`, `jog`, `jog_stop`, `hello`, `status`, com `ack` (aceito/recusado e motivo). Um comando da máquina por ciclo; quem decide continua sendo a máquina de estados.

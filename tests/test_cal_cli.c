@@ -147,8 +147,8 @@ static void test_full_calibration_and_save(void)
     send(&r, "show");
     CHECK(out_has("massa 2000 g")); CHECK(out_has("taxa 20 SPS")); CHECK(out_has("capacidade 10000 g"));
 
-    send(&r, "cal save");            CHECK(out_has("gravado na flash (contador 1)"));
-    send(&r, "cal save");            CHECK(out_has("contador 2"));
+    send(&r, "cal save");            CHECK(out_has("calibracao numero 1 gravada")); CHECK(out_has("sem data"));
+    send(&r, "cal save");            CHECK(out_has("gravado na flash (contador 2)"));   /* nada novo: não conta */
 
     /* "reinicia": nova célula e nova CLI, carrega da flash */
     load_cell_t lc2; lc_init(&lc2, 0);
@@ -259,6 +259,74 @@ static void test_apply_stored_data_is_revalidated(void)
     CHECK(!lc_force_valid(&lc));                                                  /* 2 kg de 36 kg: ok. mas span 860000 vale */
 }
 
+/* v0.6.2: contador de calibrações, data enviada pela GUI e linha vinda do JSON */
+static void calibrate(rig_t *r, int32_t span)
+{
+    cal_cli_exec(&r->cli, "cal mass 2kg");
+    feed(r, 5, 1000, 3);
+    cal_cli_exec(&r->cli, "CAL ZERO");                 /* maiúsculas viram minúsculas, como no terminal */
+    feed(r, (int)CAL_CAPTURE_SAMPLES, 1000, 3);
+    cal_cli_exec(&r->cli, "cal span");
+    feed(r, (int)CAL_CAPTURE_SAMPLES, span, 3);
+}
+
+static void test_counter_dates_and_exec(void)
+{
+    rig_t r; rig_init(&r);
+    CHECK(cal_cli_exec(&r.cli, "cap 10kg"));
+    CHECK(!cal_cli_exec(&r.cli, "mov 100"));            /* comando de bancada: nunca pela GUI */
+    CHECK(!cal_cli_exec(&r.cli, "capx"));
+    CHECK(!cal_cli_exec(&r.cli, ""));
+    CHECK(cal_cli_line_allowed("  cal zero"));
+    CHECK(cal_cli_line_allowed("show"));
+    CHECK(!cal_cli_line_allowed("help"));
+
+    calibrate(&r, 861000);
+    CHECK(r.cli.cal_new);
+    out_clear(); cal_cli_exec(&r.cli, "show"); CHECK(out_has("NAO gravada"));
+    cal_cli_set_save_time(&r.cli, 1794000000u);
+    cal_cli_exec(&r.cli, "cal save");
+    CHECK(out_has("calibracao numero 1 gravada")); CHECK(!out_has("sem data"));
+    CHECK(!r.cli.cal_new);
+    CHECK_EQ(r.store.cur.cal_count, 1); CHECK_EQ(r.store.cur.cal_ts[0], 1794000000u);
+
+    /* gravar de novo sem calibrar: não conta e não muda as datas; a data enviada vale uma vez só */
+    cal_cli_set_save_time(&r.cli, 1794000500u);
+    cal_cli_exec(&r.cli, "rate 40");
+    cal_cli_exec(&r.cli, "cal save");
+    CHECK_EQ(r.store.cur.cal_count, 1); CHECK_EQ(r.store.cur.cal_ts[0], 1794000000u);
+    CHECK_EQ(r.cli.save_ts, 0);
+
+    calibrate(&r, 862000);
+    cal_cli_set_save_time(&r.cli, 1794100000u);
+    cal_cli_exec(&r.cli, "cal save");
+    calibrate(&r, 863000);
+    cal_cli_set_save_time(&r.cli, 1794200000u);
+    cal_cli_exec(&r.cli, "cal save");
+    calibrate(&r, 864000);
+    cal_cli_set_save_time(&r.cli, 1794300000u);
+    cal_cli_exec(&r.cli, "cal save");
+    CHECK_EQ(r.store.cur.cal_count, 4);
+    CHECK_EQ(r.store.cur.cal_ts[0], 1794300000u); CHECK_EQ(r.store.cur.cal_ts[2], 1794100000u);
+
+    /* a abertura gravada não mexe no histórico e vice-versa */
+    cal_data_t base; cal_cli_data_from_lc(&r.lc, &base);
+    CHECK(cal_store_save_gap(&r.store, 180u, &base));
+    cal_store_t st2; cal_store_init(&st2, &r.ops); cal_data_t d;
+    CHECK_EQ(cal_store_load(&st2, &d), CAL_LOAD_OK);
+    CHECK_EQ(d.cal_count, 4); CHECK_EQ(d.gap_mm, 180); CHECK_EQ(d.cal_ts[1], 1794200000u);
+    calibrate(&r, 865000);
+    cal_cli_exec(&r.cli, "cal save");                  /* pelo terminal, sem data */
+    CHECK_EQ(r.store.cur.cal_count, 5); CHECK_EQ(r.store.cur.cal_ts[0], 0); CHECK_EQ(r.store.cur.gap_mm, 180);
+
+    /* calibração recusada (span negativo) não deixa "nova" pendente */
+    cal_cli_exec(&r.cli, "cal mass 2kg");
+    feed(&r, 5, 1000, 3);
+    cal_cli_exec(&r.cli, "cal zero"); feed(&r, (int)CAL_CAPTURE_SAMPLES, 1000, 3);
+    cal_cli_exec(&r.cli, "cal span"); feed(&r, (int)CAL_CAPTURE_SAMPLES, -500000, 3);
+    CHECK(!r.cli.cal_new);
+}
+
 int main(void)
 {
     RUN(test_parsing);
@@ -270,5 +338,6 @@ int main(void)
     RUN(test_module_lost_cancels_capture);
     RUN(test_flash_failure_reported);
     RUN(test_apply_stored_data_is_revalidated);
+    RUN(test_counter_dates_and_exec);
     MU_DONE();
 }

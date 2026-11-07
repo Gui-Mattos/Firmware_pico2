@@ -26,12 +26,25 @@ void cal_record_encode(uint8_t page[HAL_FLASH_PAGE_BYTES], uint32_t seq, const c
     put_u32(&page[12], d->capacity_g);
     page[16] = d->decim;
     page[17] = d->cal_valid ? 1u : 0u;
-    page[18] = 0u;
-    page[19] = 0u;
+    page[18] = (uint8_t)(d->gap_mm & 0xFFu);
+    page[19] = (uint8_t)((d->gap_mm >> 8) & 0xFFu);
     put_u32(&page[20], d->cal_mass_g);
     put_u32(&page[24], (uint32_t)d->zero_raw);
     put_u32(&page[28], (uint32_t)d->span_raw);
-    put_u32(&page[32], crc32_ieee(page, 32u));
+    put_u32(&page[32], d->cal_count);
+    for (uint32_t i = 0u; i < CAL_HISTORY; i++) {
+        put_u32(&page[36u + 4u * i], d->cal_ts[i]);
+    }
+    put_u32(&page[48], crc32_ieee(page, 48u));
+}
+
+void cal_data_note_calibration(cal_data_t *d, uint32_t unix_s)
+{
+    d->cal_count++;
+    for (uint32_t i = CAL_HISTORY - 1u; i > 0u; i--) {
+        d->cal_ts[i] = d->cal_ts[i - 1u];
+    }
+    d->cal_ts[0] = unix_s;
 }
 
 bool cal_record_decode(const uint8_t page[HAL_FLASH_PAGE_BYTES], uint32_t *seq, cal_data_t *d)
@@ -39,10 +52,16 @@ bool cal_record_decode(const uint8_t page[HAL_FLASH_PAGE_BYTES], uint32_t *seq, 
     if (get_u32(&page[0]) != MAGIC) {
         return false;
     }
-    if (get_u32(&page[32]) != crc32_ieee(page, 32u)) {
-        return false;
-    }
-    if (get_u32(&page[4]) != CAL_STORE_VERSION) {
+    const uint32_t ver = get_u32(&page[4]);
+    if (ver == 1u) {
+        if (get_u32(&page[32]) != crc32_ieee(page, 32u)) {
+            return false;
+        }
+    } else if (ver == CAL_STORE_VERSION) {
+        if (get_u32(&page[48]) != crc32_ieee(page, 48u)) {
+            return false;
+        }
+    } else {
         return false;
     }
     if (page[17] > 1u) {
@@ -52,9 +71,20 @@ bool cal_record_decode(const uint8_t page[HAL_FLASH_PAGE_BYTES], uint32_t *seq, 
     d->capacity_g = get_u32(&page[12]);
     d->decim = page[16];
     d->cal_valid = (page[17] == 1u);
+    d->gap_mm = (uint16_t)(page[18] | (page[19] << 8));
     d->cal_mass_g = get_u32(&page[20]);
     d->zero_raw = (int32_t)get_u32(&page[24]);
     d->span_raw = (int32_t)get_u32(&page[28]);
+    d->cal_count = 0u;
+    for (uint32_t i = 0u; i < CAL_HISTORY; i++) {
+        d->cal_ts[i] = 0u;
+    }
+    if (ver == CAL_STORE_VERSION) {
+        d->cal_count = get_u32(&page[32]);
+        for (uint32_t i = 0u; i < CAL_HISTORY; i++) {
+            d->cal_ts[i] = get_u32(&page[36u + 4u * i]);
+        }
+    }
     return true;
 }
 
@@ -63,6 +93,7 @@ void cal_store_init(cal_store_t *st, const hal_flash_ops_t *ops)
     st->ops = ops;
     st->last_idx = -1;
     st->seq = 0u;
+    st->has_cur = false;
 }
 
 /* a mais nova: diferença com sinal, para o contador poder dar a volta */
@@ -93,6 +124,10 @@ cal_load_t cal_store_load(cal_store_t *st, cal_data_t *out)
             *out = d;
         }
     }
+    st->has_cur = have;
+    if (have) {
+        st->cur = *out;
+    }
     return have ? CAL_LOAD_OK : CAL_LOAD_EMPTY;
 }
 
@@ -120,7 +155,21 @@ bool cal_store_save(cal_store_t *st, const cal_data_t *d)
     }
     st->last_idx = (int8_t)target;
     st->seq = seq;
+    st->has_cur = true;
+    st->cur = *d;
     return true;
+}
+
+bool cal_store_save_gap(cal_store_t *st, uint16_t gap_mm, const cal_data_t *base)
+{
+    cal_data_t d = st->has_cur ? st->cur : *base;
+    d.gap_mm = gap_mm;
+    return cal_store_save(st, &d);
+}
+
+uint16_t cal_store_gap_mm(const cal_store_t *st)
+{
+    return st->has_cur ? st->cur.gap_mm : 0u;
 }
 
 bool cal_store_erase(cal_store_t *st)
@@ -129,5 +178,6 @@ bool cal_store_erase(cal_store_t *st)
     const bool b = st->ops->erase_sector(st->ops->ctx, 1u);
     st->last_idx = -1;
     st->seq = 0u;
+    st->has_cur = false;
     return a && b;
 }

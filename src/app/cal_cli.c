@@ -3,9 +3,14 @@
 #include "hal_log.h"
 #include "machine_config.h"
 
-static bool state_allows_changes(machine_state_t s)
+bool cal_cli_flash_allowed(machine_state_t s)
 {
     return s == ST_INIT || s == ST_NOT_REF || s == ST_READY || s == ST_DONE || s == ST_FAULT;
+}
+
+static bool state_allows_changes(machine_state_t s)
+{
+    return cal_cli_flash_allowed(s);
 }
 
 static const char *status_name(lc_status_t s)
@@ -73,6 +78,11 @@ void cal_cli_data_from_lc(const load_cell_t *lc, cal_data_t *d)
     d->cal_mass_g = lc->cal.cal_mass_g;
     d->zero_raw = lc->cal.zero_raw;
     d->span_raw = lc->cal.span_raw;
+    d->gap_mm = 0u;   /* a abertura de ensaio é do sequenciador; quem grava decide (cal_store_gap_mm) */
+    d->cal_count = 0u;
+    for (uint32_t i = 0u; i < CAL_HISTORY; i++) {
+        d->cal_ts[i] = 0u;
+    }
 }
 
 void cal_cli_apply_data(load_cell_t *lc, const cal_data_t *d)
@@ -130,6 +140,8 @@ static void cmd_show(cal_cli_t *c)
     } else {
         hal_log("calibracao: NAO CALIBRADA\n");
     }
+    hal_log("calibracoes gravadas: %lu%s\n", (unsigned long)(c->store->has_cur ? c->store->cur.cal_count : 0u),
+            c->cal_new ? " (ha uma calibracao nova ainda NAO gravada: 'cal save')" : "");
     if (lc->has_counts) {
         if (lc_force_valid(lc)) {
             const float kgf = lc_force_kgf_from_counts(lc, lc->last_counts);
@@ -261,9 +273,29 @@ static void cmd_cal_save(cal_cli_t *c)
         return;
     }
     cal_cli_data_from_lc(c->lc, &d);
+    if (c->store->has_cur) {
+        /* 'cal save' não mexe na abertura de ensaio nem no histórico já gravados */
+        d.gap_mm = c->store->cur.gap_mm;
+        d.cal_count = c->store->cur.cal_count;
+        for (uint32_t i = 0u; i < CAL_HISTORY; i++) {
+            d.cal_ts[i] = c->store->cur.cal_ts[i];
+        }
+    }
+    const uint32_t ts = c->save_ts;
+    c->save_ts = 0u;   /* a data vale só para esta gravação */
+    const bool counts = c->cal_new && d.cal_valid;
+    if (counts) {
+        cal_data_note_calibration(&d, ts);
+    }
     if (cal_store_save(c->store, &d)) {
-        hal_log("gravado na flash (contador %lu)%s\n", (unsigned long)c->store->seq,
-                d.cal_valid ? "" : ", mas SEM calibracao valida");
+        if (counts) {
+            c->cal_new = false;
+            hal_log("calibracao numero %lu gravada na flash%s\n", (unsigned long)d.cal_count,
+                    ts != 0u ? "" : " (sem data: grave pela GUI para registrar a data e a hora)");
+        } else {
+            hal_log("gravado na flash (contador %lu)%s\n", (unsigned long)c->store->seq,
+                    d.cal_valid ? "" : ", mas SEM calibracao valida");
+        }
     } else {
         hal_log("ERRO ao gravar na flash; o registro anterior foi mantido\n");
     }
@@ -279,6 +311,7 @@ static void cmd_cal_erase(cal_cli_t *c)
     (void)lc_apply_cal(c->lc, &none);
     c->zero_done = false;
     c->kind = CLI_CAP_NONE;
+    c->cal_new = false;
     hal_log(ok ? "flash apagada; calibracao removida\n" : "ERRO ao apagar a flash; calibracao removida so da RAM\n");
 }
 
@@ -384,6 +417,7 @@ static void finish_capture(cal_cli_t *c)
     switch (lc_cal_compute(c->lc->capacity_g, c->mass_g, c->zero_raw, mean, &cal)) {
     case LC_CAL_OK:
         (void)lc_apply_cal(c->lc, &cal);
+        c->cal_new = true;
         hal_log("calibrado: zero %ld, span %ld, %.1f contagens/kgf. Confira com 'show' e grave com 'cal save'\n",
                 (long)cal.zero_raw, (long)cal.span_raw, (double)c->lc->counts_per_kgf);
         break;
@@ -424,4 +458,25 @@ void cal_cli_tick(cal_cli_t *c)
         c->cap.active = false;
         hal_log("captura cancelada: a maquina mudou de estado\n");
     }
+}
+
+bool cal_cli_exec(cal_cli_t *c, const char *line)
+{
+    char buf[CAL_CLI_LINE_MAX];
+    size_t n = 0u;
+    for (; line[n] != '\0' && n + 1u < sizeof buf; n++) {
+        const char ch = line[n];
+        buf[n] = (ch >= 'A' && ch <= 'Z') ? (char)(ch - 'A' + 'a') : ch;
+    }
+    buf[n] = '\0';
+    if (line[n] != '\0' || !cal_cli_line_allowed(buf)) {
+        return false;
+    }
+    run_line(c, buf);
+    return true;
+}
+
+void cal_cli_set_save_time(cal_cli_t *c, uint32_t unix_s)
+{
+    c->save_ts = unix_s;
 }

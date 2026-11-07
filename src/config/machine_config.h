@@ -89,11 +89,15 @@
 #define REF_APPROACH_MAX_MM        25u
 /* Abertura entre as garras (comprimento livre da amostra), definida pelo operador. No sensor de referência a abertura é
  * REF_OPENING_MM; o sentido + do motor AUMENTA a abertura (a garra móvel puxa a amostra e a força sobe).
- * Posição de PRONTO/repouso = a posição da abertura escolhida: zero - (REF_OPENING_MM - abertura). */
-#define REF_OPENING_MM           300u
+ * Posição de PRONTO/repouso = a posição da abertura escolhida: zero - (REF_OPENING_MM - abertura).
+ * v0.6.1 (decisão do usuário, 07/11/2026): abertura no sensor 250 mm (era 300 mm). A abertura máxima de ensaio cai para
+ * 210 mm: o ensaio anda até TEST_MAX_TRAVEL_MM (30 mm) no sentido que abre e não pode chegar ao sensor
+ * (250 - 30 - 10 mm de margem). A abertura escolhida fica gravada na flash (cal_store) e volta ao religar. */
+#define REF_OPENING_MM           250u
 #define GAP_MIN_MM                40u
-#define GAP_MAX_MM               250u
+#define GAP_MAX_MM               210u
 #define GAP_DEFAULT_MM           100u
+#define GAP_SENSOR_MARGIN_MM      10u
 #define SEQ_POS_TOL_STEPS          3
 /* Fixação e ensaio */
 #define ZERO_TOL_N                 0.5f   /* força em repouso aceita para fixar */
@@ -102,6 +106,9 @@
 #define PRELOAD_MAX_N              2.0f
 #define TEST_SPEED_MM_MIN_X100     2000u  /* 20 mm/min */
 #define TEST_MAX_TRAVEL_MM         30u    /* curso máximo do ensaio; sem ruptura = resultado inválido */
+_Static_assert(GAP_MAX_MM + TEST_MAX_TRAVEL_MM + GAP_SENSOR_MARGIN_MM <= REF_OPENING_MM,
+               "abertura maxima + curso do ensaio passaria do sensor de referencia");
+_Static_assert(GAP_MIN_MM <= GAP_DEFAULT_MM && GAP_DEFAULT_MM <= GAP_MAX_MM, "abertura padrao fora da faixa");
 #define NO_SAMPLE_MM               20u    /* deslocamento com força abaixo do mínimo: amostra ausente (FALHA) */
 
 #endif

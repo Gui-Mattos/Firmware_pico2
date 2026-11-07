@@ -27,7 +27,7 @@ Situação: v1, 25/10/2026. Implementado em `src/app/proto_json.c` (firmware v0.
 
 ### 2.1 `hello`
 ```json
-{"t":"hello","proto":1,"dev":"tracao-fw","fw":"v0.6.0","cap_g":36000,"sps":80,"steps_mm":1280,"ref_open_mm":300,"gap_min":40,"gap_max":250}
+{"t":"hello","proto":1,"dev":"tracao-fw","fw":"v0.6.0","cap_g":36000,"sps":80,"steps_mm":1280,"ref_open_mm":250,"gap_min":40,"gap_max":210}
 ```
 `cap_g`: capacidade da célula (g). `sps`: amostras por segundo na saída. `ref_open_mm`: abertura entre garras com o carro no sensor de referência.
 
@@ -86,6 +86,24 @@ Abertura atual entre garras = `ref_open_mm + x`. Deformação (%) = `d / gap_set
 ```
 `end`: `ruptura` ou `curso_maximo` (sem ruptura: resultado inválido pela norma). Deslocamentos em mm desde o início do ensaio. `dur_ms`: duração do estado ENSAIO.
 
+### 2.5b `cal`: estado da calibração (v0.6.2)
+Resposta a `cal_info` e enviada depois de cada comando `cal`.
+```json
+{"t":"cal","cap_g":36000,"sps":80,"valid":true,"mass_g":20000,"zero":-33670,"span":8300000,"cpk":416683.5,"tare":0.000,
+ "stored":true,"unsaved":false,"n":4,"ts":[1794067200,1793980000,0],"busy":null,"prog":0,"of":160,
+ "mass_set":false,"mass_sel_g":0,"zero_ok":false}
+```
+| Campo | Significado |
+|---|---|
+| `cap_g`, `sps` | capacidade da célula (g) e taxa de saída |
+| `valid`, `mass_g`, `zero`, `span`, `cpk` | calibração aplicada: massa usada, contagens no zero e com a massa, contagens por kgf |
+| `tare` | tara atual (N) |
+| `stored` | há registro na flash; `unsaved`: calibração nova aplicada e ainda não gravada (`cal save`) |
+| `n` | número de calibrações gravadas (contador na flash; acompanha o aparelho) |
+| `ts` | data/hora das 3 últimas calibrações, em s desde 1970 (UTC), a mais recente primeiro; `0` = sem data (gravada pelo terminal) |
+| `busy`, `prog`, `of` | captura em andamento (`"zero"`, `"span"` ou `null`) e progresso em amostras |
+| `mass_set`, `mass_sel_g`, `zero_ok` | etapa da calibração em andamento (`cal mass` feito, massa escolhida, `cal zero` feito) |
+
 ### 2.6 `ack`
 ```json
 {"t":"ack","id":17,"c":"clamp","ok":false,"res":1,"why":"recusado_no_estado"}
@@ -111,7 +129,7 @@ Aceito quer dizer que a máquina de estados aceitou; o resultado do movimento ch
 | `c` | Parâmetros | Efeito | Estados em que é aceito |
 |---|---|---|---|
 | `ref` | | referenciar | NÃO REF, PRONTO (garras abertas, limites OK) |
-| `gap` | `mm` (inteiro 40–250) | abertura de ensaio | fora de movimento; vale no próximo `goto`, `ref` ou `return` |
+| `gap` | `mm` (inteiro 40–210; a faixa vem no `hello`) | abertura de ensaio; **fica gravada na flash** e volta ao religar (v0.6.1) | fora de movimento; vale no próximo `goto`, `ref` ou `return` |
 | `goto` | | levar o carro à abertura de ensaio | PRONTO |
 | `clamp` | | fechar as garras (exige força ≈ 0 e carro na abertura) | PRONTO |
 | `test` | | iniciar o ensaio (exige pré-carga entre −1 e +2 N) | FIXANDO |
@@ -126,6 +144,15 @@ Aceito quer dizer que a máquina de estados aceitou; o resultado do movimento ch
 | `tare` | | zerar a leitura de força (tara). Recusas no `ack`: `recusado_no_estado`, `carro_ocupado`, `garras_fechadas`, `sem_calibracao`, `celula_sem_leitura`, `tara_fora_da_faixa` (leitura sem tara a mais de 4 % da capacidade do zero da calibração: 1,44 kgf para 36 kg) | NÃO REF, PRONTO, CONCLUÍDO, com o carro parado e as garras abertas |
 
 **Por que a tara tem regras.** A tara também desloca a força bruta usada na detecção de sobrecarga. Tarar com carga real (amostra presa, carro puxando) esconderia força e subiria o limite efetivo de sobrecarga. Um desvio do zero maior que 4 % da capacidade indica carga real ou calibração errada: recalibrar (CLI `cal`), não tarar. Regras em `src/app/tare_guard.h`.
+
+**Calibração pela GUI (v0.6.2):**
+
+| `c` | Parâmetros | Efeito |
+|---|---|---|
+| `cal` | `line`: uma linha do CLI de calibração (`show`, `cap 36kg`, `rate 80`, `tare`, `cal mass 20kg`, `cal zero`, `cal span`, `cal abort`, `cal save`, `cal erase`); `ts` (opcional): data/hora em s desde 1970 (UTC), gravada no próximo `cal save` | executa a linha como se viesse do terminal. A resposta em texto sai como linha de log (não JSON); depois sai uma mensagem `cal`. Comandos de bancada (`mov`, `ref`...) são recusados: `comando_de_calibracao_invalido`. As regras de estado do CLI continuam valendo (sem ensaio e com o carro parado) |
+| `cal_info` | | pede uma mensagem `cal` |
+
+O `cal save` depois de uma calibração nova (zero e span aceitos) soma 1 ao contador e grava a data recebida em `ts`. Gravar sem calibração nova (por exemplo, só a taxa) não conta. A Pico não tem relógio: sem `ts` (terminal), a calibração fica "sem data".
 
 ### 3.2 Jog com homem-morto
 Enquanto o botão de jog estiver pressionado, a GUI **reenvia o mesmo `jog` a cada 200 ms**. Sem renovação por 500 ms (`JOG_TIMEOUT_MS`), o sequenciador para o carro sozinho. Ao soltar, a GUI envia `jog_stop`. A renovação no mesmo sentido não gera `ack`; só a partida, a troca de sentido e a recusa.

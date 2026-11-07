@@ -112,11 +112,11 @@ static void test_pos_shows_opening_when_referenced(void)
     seq_init(&sq, &mv, &g_sf); b.sq = &sq;
     g_pos = 500; send(&c, "pos"); CHECK(strstr(g_out, "posicao 500 passos") != 0);     /* nao referenciado: como antes */
     sq.referenced = true; sq.zero_steps = 1000;
-    g_pos = 1000 - 200 * (int32_t)STEPS_PER_MM;                                          /* 200 mm antes do sensor */
+    g_pos = 1000 - (int32_t)(REF_OPENING_MM - 100u) * (int32_t)STEPS_PER_MM;            /* 150 mm antes do sensor */
     send(&c, "pos"); CHECK(strstr(g_out, "abertura 100.000 mm") != 0);
-    g_pos = 1000; send(&c, "pos"); CHECK(strstr(g_out, "abertura 300.000 mm") != 0);
-    g_pos = 1000 + 1280; send(&c, "pos"); CHECK(strstr(g_out, "abertura 301.000 mm") != 0);
-    g_pos = 1000 - 260 * (int32_t)STEPS_PER_MM; send(&c, "pos"); CHECK(strstr(g_out, "abertura 40.000 mm") != 0);
+    g_pos = 1000; send(&c, "pos"); CHECK(strstr(g_out, "abertura 250.000 mm") != 0);
+    g_pos = 1000 + 1280; send(&c, "pos"); CHECK(strstr(g_out, "abertura 251.000 mm") != 0);
+    g_pos = 1000 - (int32_t)(REF_OPENING_MM - 40u) * (int32_t)STEPS_PER_MM; send(&c, "pos"); CHECK(strstr(g_out, "abertura 40.000 mm") != 0);
 }
 
 static void test_jog_command(void)

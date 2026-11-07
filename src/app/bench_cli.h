@@ -4,7 +4,7 @@
  * Comandos de bancada do motor (só compilados com TRACAO_BENCH_COMMANDS=1):
  *   mov <passos> <vel> [acc]  passos com sinal; vel = 400hz ou 20mm/min; acc em passos/s2 (padrão 10 mm/s2)
  *   stop                      parada imediata
- *   pos                       referenciado: abertura entre as garras (300 mm + posição em relação ao zero); senão, passos
+ *   pos                       referenciado: abertura entre as garras (REF_OPENING_MM + posição em relação ao zero); senão, passos
  *   meter                     estatísticas do medidor de pulsos (zerado a cada mov)
  *   in                        estado das entradas (referência, limites, emergência) e falhas travadas
  *   ack                       reconhece a falha (só limpa se a causa sumiu)
