@@ -4,6 +4,8 @@
  * gerador de pulsos de passo (PIO1), entradas (referência, limites, emergência) e segurança com falhas travadas.
  * A máquina de estados roda a cada ciclo; falha crítica para os pulsos na hora. O movimento só é comandado pelos
  * comandos de bancada (config/bench_config.h, desligados por padrão).
+ * v0.6: protocolo JSON v1 pela USB (telemetria a 80 Hz, estado a 10 Hz, eventos e comandos da GUI), em
+ * app/proto_json.c e config/proto_config.h. Especificação: docs/protocolo-json-v1.md.
  * Passos seguintes: Seção 12 do plano de arquitetura.
  */
 #include <inttypes.h>
@@ -24,6 +26,12 @@
 #include "hal_grips.h"
 #include "safety.h"
 #include "supervisor.h"
+#include "proto_config.h"
+#if TRACAO_JSON_PROTOCOL
+#include "machine_config.h"
+#include "proto_json.h"
+#include "tare_guard.h"
+#endif
 #if TRACAO_BENCH_COMMANDS
 #include "bench_cli.h"
 #include "hal_pulse_meter.h"
@@ -50,6 +58,94 @@ static supervisor_t g_sup;
 static float g_force_n;   /* última força filtrada */
 #if TRACAO_BENCH_COMMANDS
 static bench_cli_t g_bench;
+#endif
+#if TRACAO_JSON_PROTOCOL
+static proto_t  g_proto;
+static uint32_t g_sample_seq;
+static uint32_t g_test_start_ms;   /* instante em que o estado ENSAIO começou */
+static int      g_jog_acked;       /* sentido do último jog confirmado à GUI (0 = nenhum): a renovação não gera ack */
+
+static void jsend(int n, const char *b)
+{
+    if (n > 0) {
+        hal_log("%s\n", b);
+    }
+}
+
+static void proto_send_hello(void)
+{
+    char b[PROTO_OUT_MAX];
+    jsend(proto_fmt_hello(b, sizeof b, FW_VERSION_STRING, g_lc.capacity_g, lc_rate_sps(&g_lc), (uint32_t)STEPS_PER_MM), b);
+}
+
+static void proto_send_ack(const proto_cmd_t *c, bool ok, int res, const char *why)
+{
+    char b[PROTO_OUT_MAX];
+    jsend(proto_fmt_ack(b, sizeof b, c->id, c->name, ok, res, why), b);
+}
+
+/* Deslocamento desde o início do ensaio (mm). Só tem sentido em ENSAIO e CONCLUÍDO. */
+static float test_displacement_mm(void)
+{
+    return (float)(hal_stepper_position() - g_sup.sq.test_start) / (float)STEPS_PER_MM;
+}
+
+static void proto_send_sample(const lc_sample_t *s)
+{
+    const bool in_test = (g_sup.state == ST_TEST || g_sup.state == ST_DONE);
+    const proto_sample_t ps = {
+        .seq = g_sample_seq++,
+        .t_us = s->t_us,
+        .has_force = s->has_force,
+        .force_n = s->force_n,
+        .raw = s->raw,
+        .has_x = g_sup.sq.referenced,
+        .x_mm = seq_position_mm(&g_sup.sq),
+        .has_d = in_test,
+        .d_mm = in_test ? test_displacement_mm() : 0.0f,
+    };
+    char b[PROTO_OUT_MAX];
+    jsend(proto_fmt_sample(b, sizeof b, &ps), b);
+}
+
+static void proto_send_status(uint32_t now_ms)
+{
+    const float x = seq_position_mm(&g_sup.sq);
+    const proto_status_t st = {
+        .ms = now_ms,
+        .state = (uint8_t)g_sup.state,
+        .phase = seq_phase_name(g_sup.sq.phase),
+        .moving = stepper_ctl_busy(&g_sup.mv),
+        .referenced = g_sup.sq.referenced,
+        .gap_mm = (float)REF_OPENING_MM + x,
+        .gap_set_mm = g_sup.sq.gap_mm,
+        .grips_closed = hal_grips_get(),
+        .in_ref = g_sup.inp.ref,
+        .in_lmin = g_sup.inp.safety.limit_min,
+        .in_lmax = g_sup.inp.safety.limit_max,
+        .in_estop = g_sup.inp.safety.estop,
+        .faults = g_sup.sf.latched,
+        .lc_status = (uint8_t)g_lc.status,
+        .cal_ok = lc_force_valid(&g_lc),
+        .has_force = lc_force_valid(&g_lc) && g_lc.status == LC_OK,
+        .force_n = g_force_n,
+        .tare_n = tare_offset_n(&g_lc),
+        .link = proto_link_ok(&g_proto, now_ms),
+        .has_test_ms = (g_sup.state == ST_TEST),
+        .test_ms = now_ms - g_test_start_ms,
+    };
+    char b[PROTO_OUT_MAX];
+    jsend(proto_fmt_status(b, sizeof b, &st), b);
+}
+
+static const char *jog_why(jog_result_t j)
+{
+    switch (j) {
+    case JOG_BAD_SPEED: return "velocidade_fora_da_faixa";
+    case JOG_BUSY:      return "carro_ocupado";
+    default:            return "estado_ou_sentido_bloqueado";
+    }
+}
 #endif
 
 static void load_saved_settings(void)
@@ -92,6 +188,10 @@ int main(void)
 #endif
 
     hal_log("estado inicial: %d\n", (int)g_sup.state);
+#if TRACAO_JSON_PROTOCOL
+    proto_init(&g_proto);
+    proto_send_hello();
+#endif
 
     uint64_t next_tick = hal_time_us() + TICK_US;
     uint32_t ticks = 0u;
@@ -109,10 +209,15 @@ int main(void)
         uint64_t sample_t = 0u;
         while (hal_hx711_read(&word)) {          /* o HX711 entrega ~1 amostra a cada 12,5 ms */
             lc_sample_t s;
-            if (lc_push(&g_lc, hal_time_us(), word, &s) && s.has_force) {
-                g_force_n = s.force_n;
-                new_sample = true;
-                sample_t = s.t_us;
+            if (lc_push(&g_lc, hal_time_us(), word, &s)) {
+                if (s.has_force) {
+                    g_force_n = s.force_n;
+                    new_sample = true;
+                    sample_t = s.t_us;
+                }
+#if TRACAO_JSON_PROTOCOL
+                proto_send_sample(&s);
+#endif
             }
             cal_cli_on_raw(&g_cli, lc_sign_extend24(word));
             /* sobrecarga: força da amostra BRUTA, sem filtro (2 seguidas acima do limite) */
@@ -135,12 +240,76 @@ int main(void)
         env.cmd = bench_cli_take_cmd(&g_bench);
         env.jog_speed_x100 = bench_cli_jog_speed(&g_bench);
 #endif
+#if TRACAO_JSON_PROTOCOL
+        /* Comandos da GUI. No máximo UM comando da máquina por ciclo (o resto espera o próximo); os demais são
+         * tratados aqui. Quem aceita ou recusa é a máquina de estados, como nos comandos de texto. */
+        proto_cmd_t pcmd = { .kind = PK_NONE };
+        bool want_status = false;
+        if (g_sup.sq.phase != SQ_JOG) {
+            g_jog_acked = 0;
+        }
+        for (const proto_cmd_t *pc = proto_peek(&g_proto); pc != NULL; pc = proto_peek(&g_proto)) {
+            if (pc->kind == PK_MACHINE || pc->kind == PK_JOG) {
+                if (env.cmd != CMD_NONE) {
+                    break;
+                }
+                pcmd = *pc;
+                env.cmd = pc->mcmd;
+                if (pc->kind == PK_JOG) {
+                    env.jog_speed_x100 = pc->speed_x100;
+                }
+                proto_drop(&g_proto);
+                break;
+            }
+            switch (pc->kind) {
+            case PK_GAP: {
+                const bool ok = seq_set_gap_mm(&g_sup.sq, pc->gap_mm);
+                proto_send_ack(pc, ok, ok ? (int)RES_ACCEPTED : (int)RES_BAD_PARAM, ok ? NULL : "fora_da_faixa_ou_ocupado");
+                break;
+            }
+            case PK_JOG_STOP:
+                if (g_sup.sq.phase == SQ_JOG) {
+                    stepper_ctl_stop(&g_sup.mv);   /* parar é sempre permitido */
+                }
+                g_jog_acked = 0;
+                proto_send_ack(pc, true, (int)RES_ACCEPTED, NULL);
+                break;
+            case PK_HELLO:
+                proto_send_hello();
+                break;
+            case PK_STATUS:
+                want_status = true;
+                break;
+            case PK_TARE: {
+                /* a tara mexe na força usada pela sobrecarga: só com carro parado, garras abertas e leitura perto
+                 * do zero da calibração (app/tare_guard.h) */
+                const tare_check_t tr = tare_apply(g_sup.state, stepper_ctl_busy(&g_sup.mv), hal_grips_get(), &g_lc);
+                proto_send_ack(pc, tr == TARE_OK, tr == TARE_OK ? (int)RES_ACCEPTED : (int)RES_REJECTED_STATE, tare_why(tr));
+                if (tr == TARE_OK) {
+                    hal_log("tara feita pela GUI: %ld contagens\n", (long)g_lc.tare_counts);
+                    want_status = true;
+                }
+                break;
+            }
+            case PK_INVALID:
+                proto_send_ack(pc, false, (int)RES_BAD_PARAM, pc->why);
+                break;
+            default:
+                break;
+            }
+            proto_drop(&g_proto);
+        }
+#endif
         sup_tick(&g_sup, &env);
 
         if (g_sup.fresh != 0u) {
             for (uint32_t bit = 1u; bit <= SAFE_F_NO_SAMPLE; bit <<= 1) {
                 if ((g_sup.fresh & bit) != 0u) {
                     hal_log("FALHA: %s\n", safety_fault_name(bit));
+#if TRACAO_JSON_PROTOCOL
+                    char jb[PROTO_OUT_MAX];
+                    jsend(proto_fmt_fault(jb, sizeof jb, ticks, safety_fault_name(bit), bit), jb);
+#endif
                 }
             }
         }
@@ -158,9 +327,49 @@ int main(void)
         } else if (env.cmd != CMD_NONE && env.cmd != CMD_ACK) {
             hal_log("comando %d: %s\n", (int)env.cmd, g_sup.cmd_result == RES_ACCEPTED ? "aceito" : "RECUSADO neste estado");
         }
+#if TRACAO_JSON_PROTOCOL
+        if (pcmd.kind == PK_JOG) {
+            const int dir = (pcmd.mcmd == CMD_JOG_POS) ? 1 : -1;
+            if (g_sup.cmd_result != RES_ACCEPTED) {
+                proto_send_ack(&pcmd, false, (int)g_sup.cmd_result,
+                               g_sup.jog != JOG_OK ? jog_why(g_sup.jog) : proto_result_why(g_sup.cmd_result));
+                g_jog_acked = 0;
+            } else if (dir != g_jog_acked) {
+                proto_send_ack(&pcmd, true, (int)RES_ACCEPTED, NULL);   /* a renovação no mesmo sentido não gera ack */
+                g_jog_acked = dir;
+            }
+        } else if (pcmd.kind == PK_MACHINE && pcmd.mcmd == CMD_ACK) {
+            proto_send_ack(&pcmd, g_sup.ack == 1, g_sup.ack == 1 ? (int)RES_ACCEPTED : (int)RES_REJECTED_STATE,
+                           g_sup.ack == 1 ? NULL : "causa_ainda_presente");
+        } else if (pcmd.kind == PK_MACHINE) {
+            proto_send_ack(&pcmd, g_sup.cmd_result == RES_ACCEPTED, (int)g_sup.cmd_result, proto_result_why(g_sup.cmd_result));
+        }
+#endif
         const machine_state_t state = g_sup.state;
         if (state != g_sup.prev_state) {
             hal_log("estado %d -> %d\n", (int)g_sup.prev_state, (int)state);
+#if TRACAO_JSON_PROTOCOL
+            {
+                char jb[PROTO_OUT_MAX];
+                jsend(proto_fmt_state(jb, sizeof jb, ticks, (int)g_sup.prev_state, (int)state), jb);
+                if (state == ST_TEST) {
+                    g_test_start_ms = ticks;
+                }
+                if (g_sup.prev_state == ST_TEST && state == ST_DONE) {
+                    const seq_result_t *r = &g_sup.sq.result;
+                    const proto_result_t pr = {
+                        .end = r->end == END_RUPTURE ? "ruptura" : "curso_maximo",
+                        .fmax_n = r->fmax_n,
+                        .x_fmax_mm = r->pos_fmax_mm,
+                        .x_drop_mm = r->pos_drop_mm,
+                        .travel_mm = r->travel_mm,
+                        .dur_ms = ticks - g_test_start_ms,
+                        .gap_mm = g_sup.sq.gap_mm,
+                    };
+                    jsend(proto_fmt_result(jb, sizeof jb, ticks, &pr), jb);
+                }
+            }
+#endif
             if (g_sup.prev_state == ST_TEST && state == ST_DONE) {
                 const seq_result_t *r = &g_sup.sq.result;
                 hal_log("ENSAIO CONCLUIDO: %s, Fmax %.3f N (%.3f kgf), em %.3f mm, queda em %.3f mm, curso %.3f mm\n",
@@ -184,9 +393,19 @@ int main(void)
             if (ch < 0) {
                 break;
             }
+#if TRACAO_JSON_PROTOCOL
+            if (proto_rx_char(&g_proto, (char)ch, ticks)) {
+                continue;   /* linha JSON: fica com o protocolo */
+            }
+#endif
             cal_cli_char(&g_cli, (char)ch);
         }
 
+#if TRACAO_JSON_PROTOCOL
+        if (want_status || (ticks % PROTO_STATUS_PERIOD_MS) == 0u) {
+            proto_send_status(ticks);
+        }
+#endif
         if ((ticks % HEARTBEAT_TICKS) == 0u) {
             led = !led;
             hal_led_set(led);

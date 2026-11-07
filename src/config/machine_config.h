@@ -46,6 +46,9 @@
 /* Sobrecarga proporcional à capacidade: 30 kgf para 36 kg (5/6). Para 10 kg dá 8,33 kgf (usuário: 8,3 kgf). */
 #define OVERLOAD_FRACTION_NUM    5u
 #define OVERLOAD_FRACTION_DEN    6u
+/* Tara pela GUI (comando "tare", v0.6.0): aceita só se a leitura estiver a no máximo 4% da capacidade do zero da
+ * calibração (1,44 kgf = 14,1 N para 36 kg; 0,4 kgf para a célula de 10 kg da bancada). Ver app/tare_guard.h. */
+#define TARE_MAX_PERCENT         4u
 #define LC_TIMEOUT_US            500000u  /* sem amostra por 0,5 s: módulo ausente ou travado */
 #define LC_FROZEN_SAMPLES        40u      /* 40 leituras idênticas seguidas: congelado */
 /* Calibração */
