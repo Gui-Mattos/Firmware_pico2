@@ -231,13 +231,14 @@ static void test_formatting(void)
     proto_status_t st = { .ms = 4294967295u, .state = 8, .phase = "REF_GOTO_READY", .moving = true, .referenced = true,
                           .gap_mm = -12345.678f, .gap_set_mm = 250, .grips_closed = true, .in_ref = true, .in_lmin = true,
                           .in_lmax = true, .in_estop = true, .faults = 63, .lc_status = 4, .cal_ok = true,
-                          .has_force = true, .force_n = -99999.999f, .tare_n = -99999.999f, .link = true, .has_test_ms = true,
+                          .has_force = true, .force_n = -99999.999f, .tare_n = -99999.999f, .link = true, .tx_dropped = 4294967295u, .has_test_ms = true,
                           .test_ms = 4294967295u };
     n = proto_fmt_status(b, sizeof b, &st);
     CHECK(n > 0 && n < (int)PROTO_OUT_MAX);
     CHECK(strstr(b, "\"in\":{\"ref\":true,\"lmin\":true,\"lmax\":true,\"estop\":true}") != NULL);
     CHECK(strstr(b, "\"t_test\":4294967295}") != NULL);
     CHECK(strstr(b, "\"tare\":-100000.000,") != NULL);   /* float: -99999.999 arredonda */
+    CHECK(strstr(b, "\"txdrop\":4294967295,") != NULL);
     st.referenced = false;
     st.has_test_ms = false;
     st.has_force = false;

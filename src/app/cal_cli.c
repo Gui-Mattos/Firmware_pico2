@@ -224,11 +224,14 @@ static void cmd_cal_mass(cal_cli_t *c, const char *arg)
                 (unsigned long)c->lc->capacity_g);
         return;
     }
+    /* v0.6.2: a massa (ou a força de referência lida no indicador, em kgf) pode ser definida antes ou depois do zero.
+     * Definir a massa não apaga o zero já capturado: com uma célula de referência entre as garras, o valor só é
+     * conhecido com a carga aplicada, logo antes do 'cal span'. */
     c->mass_g = g;
     c->mass_set = true;
-    c->zero_done = false;
-    c->kind = CLI_CAP_NONE;
-    hal_log("massa de calibracao: %lu g. Proximo: retire toda a carga e envie 'cal zero'\n", (unsigned long)g);
+    hal_log(c->zero_done ? "massa de calibracao: %lu g. Proximo: com essa carga aplicada, envie 'cal span'\n"
+                         : "massa de calibracao: %lu g. Proximo: retire toda a carga e envie 'cal zero'\n",
+            (unsigned long)g);
 }
 
 static void start_capture(cal_cli_t *c, cli_capture_kind_t kind)
@@ -247,10 +250,6 @@ static void cmd_cal_zero(cal_cli_t *c)
     if (!require_changes_allowed(c)) {
         return;
     }
-    if (!c->mass_set) {
-        hal_log("recusado: escolha a massa antes, com 'cal mass <valor>'\n");
-        return;
-    }
     start_capture(c, CLI_CAP_ZERO);
 }
 
@@ -259,8 +258,12 @@ static void cmd_cal_span(cal_cli_t *c)
     if (!require_changes_allowed(c)) {
         return;
     }
-    if (!c->mass_set || !c->zero_done) {
-        hal_log("recusado: faca antes 'cal mass' e 'cal zero'\n");
+    if (!c->zero_done) {
+        hal_log("recusado: capture antes o zero, sem carga ('cal zero')\n");
+        return;
+    }
+    if (!c->mass_set) {
+        hal_log("recusado: informe antes a massa ou a forca de referencia aplicada ('cal mass <valor>', ex.: 12.345kg)\n");
         return;
     }
     start_capture(c, CLI_CAP_SPAN);
@@ -409,8 +412,13 @@ static void finish_capture(cal_cli_t *c)
     if (kind == CLI_CAP_ZERO) {
         c->zero_raw = mean;
         c->zero_done = true;
-        hal_log("zero = %ld contagens. Coloque a massa de %lu g e envie 'cal span'\n", (long)mean,
-                (unsigned long)c->mass_g);
+        if (c->mass_set) {
+            hal_log("zero = %ld contagens. Aplique a carga de %lu g (ou corrija com 'cal mass') e envie 'cal span'\n",
+                    (long)mean, (unsigned long)c->mass_g);
+        } else {
+            hal_log("zero = %ld contagens. Aplique a carga, informe o valor com 'cal mass <valor>' e envie 'cal span'\n",
+                    (long)mean);
+        }
         return;
     }
     lc_cal_t cal;

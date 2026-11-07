@@ -1,0 +1,7 @@
+T-01 zero e ruído · 07/11/2026 16:00 · v0.6.0-1-g659bacd-dirty
+amostras: 6963 em 600 s (11.6 SPS); perdidas pelo seq: 0
+média: +0.0441 N (+4.5 gf)
+desvio padrão (ruído): 0.0118 N (1.21 gf) = 0.0034 % do FE
+pico a pico: 0.0840 N; bruto: desvio 210.4 contagens, p-p 1513 contagens
+deriva (último minuto - primeiro minuto): -0.0082 N = -0.0023 % do FE
+tendência linear: -0.00022 N/min

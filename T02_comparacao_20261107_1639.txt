@@ -1,0 +1,20 @@
+T-02 comparação com célula de referência · 07/11/2026 16:39 · v0.6.0-1-g659bacd-dirty
+fundo de escala da Pico: 353.0 N; indicador lido em kgf
+ponto | sentido | indicador (N) | Pico (N) | erro (N) | erro (% FE) | erro (% leitura) | desvio Pico (N)
+    1 | subida  |         0.000 |   -0.105 |   -0.105 |     -0.0296 |                — | 0.0125
+    2 | subida  |        19.613 |   19.264 |   -0.349 |     -0.0988 |           -1.779 | 0.0143
+    3 | subida  |        49.033 |   48.817 |   -0.216 |     -0.0611 |           -0.440 | 0.0105
+    4 | subida  |        98.066 |   98.100 |   +0.033 |     +0.0095 |           +0.034 | 0.0104
+    5 | subida  |       147.100 |  146.931 |   -0.169 |     -0.0478 |           -0.115 | 0.0234
+    6 | subida  |       196.133 |  196.092 |   -0.041 |     -0.0116 |           -0.021 | 0.0317
+    7 | descida |       147.100 |  147.169 |   +0.070 |     +0.0197 |           +0.047 | 0.0071
+    8 | descida |        98.066 |   98.276 |   +0.209 |     +0.0593 |           +0.213 | 0.0082
+    9 | descida |        49.033 |   48.955 |   -0.078 |     -0.0220 |           -0.159 | 0.0099
+   10 | descida |        19.613 |   19.522 |   -0.091 |     -0.0257 |           -0.463 | 0.0093
+   11 | descida |         0.000 |   -0.559 |   -0.559 |     -0.1583 |                — | 0.0116
+reta ajustada: Pico = 1.00167 x indicador -0.2430 N (desvio de ganho +0.167 %)
+maior erro absoluto: 0.559 N = 0.158 % do FE
+maior erro em % da leitura (pontos acima de 10 % do FE): 0.440 %
+não linearidade (maior distância à reta): 0.316 N = 0.089 % do FE
+histerese estimada (retas do erro na subida x descida, de 0 a 147 N): 0.312 N = 0.088 % do FE
+Obs.: o erro inclui o do indicador de referência; informe a classe/certificado dele no relatório.

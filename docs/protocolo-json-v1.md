@@ -51,7 +51,7 @@ Abertura atual entre garras = `ref_open_mm + x`. Deformação (%) = `d / gap_set
 ### 2.3 `st`: estado (10 Hz)
 ```json
 {"t":"st","ms":512300,"state":5,"phase":"ensaio","mv":true,"ref":true,"gap":182.313,"gap_set":180,"grips":true,
- "in":{"ref":false,"lmin":false,"lmax":false,"estop":false},"flt":0,"lc":0,"cal":true,"f":12.431,"tare":0.284,"link":true,"t_test":6937}
+ "in":{"ref":false,"lmin":false,"lmax":false,"estop":false},"flt":0,"lc":0,"cal":true,"f":12.431,"tare":0.284,"link":true,"txdrop":0,"t_test":6937}
 ```
 (Uma linha só; quebrada aqui para leitura.)
 
@@ -72,6 +72,7 @@ Abertura atual entre garras = `ref_open_mm + x`. Deformação (%) = `d / gap_set
 | `f` | última força filtrada (N), já descontada a tara |
 | `tare` | força que a tara atual desconta (N); `0` sem tara; `null` sem calibração. A tara fica só na RAM: volta a `0` ao religar a placa ou ao aplicar nova calibração |
 | `link` | a Pico recebeu alguma linha JSON válida da GUI no último 1 s |
+| `txdrop` | linhas que a Pico descartou desde o boot porque o PC não lia a USB a tempo (v0.6.2: uma linha só sai inteira; a Pico nunca espera pelo PC). Na GUI e no script, deve ficar em 0 |
 | `t_test` | tempo de ensaio em ms (só em ENSAIO); senão `null` |
 
 ### 2.4 `evt`

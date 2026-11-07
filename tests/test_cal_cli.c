@@ -113,16 +113,34 @@ static void test_flow_requires_mass_first(void)
 {
     rig_t r; rig_init(&r);
     feed(&r, 10, 1000, 2);
-    send(&r, "cal zero");            CHECK(out_has("escolha a massa antes"));
-    send(&r, "cal span");            CHECK(out_has("faca antes"));
+    send(&r, "cal span");            CHECK(out_has("capture antes o zero"));
     send(&r, "cap 10kg");
     send(&r, "cal mass 500g");       CHECK(out_has("entre 10%"));                 /* < 10% de 10 kg */
     send(&r, "cal mass 11kg");       CHECK(out_has("entre 10%"));
     send(&r, "cal mass 2");          CHECK(out_has("uso:"));
     CHECK(!r.cli.mass_set);
     send(&r, "cal mass 2kg");        CHECK(r.cli.mass_set); CHECK_EQ(r.cli.mass_g, 2000);
-    send(&r, "cal span");            CHECK(out_has("faca antes"));                /* falta o zero */
+    send(&r, "cal span");            CHECK(out_has("capture antes o zero"));      /* falta o zero */
     send(&r, "cap 36kg");            CHECK(!r.cli.mass_set);                      /* mudar a capacidade descarta a massa */
+}
+
+/* v0.6.2: zero primeiro, a massa (força de referência lida no indicador) só logo antes do span */
+static void test_zero_before_mass(void)
+{
+    rig_t r; rig_init(&r);
+    send(&r, "cap 10kg");
+    feed(&r, 5, 1000, 3);
+    send(&r, "cal zero");            CHECK(out_has("capturando"));                /* sem massa definida: aceito */
+    feed(&r, (int)CAL_CAPTURE_SAMPLES, 1000, 3);
+    CHECK(r.cli.zero_done); CHECK(out_has("informe o valor"));
+    send(&r, "cal span");            CHECK(out_has("informe antes a massa"));     /* zero ok, falta o valor */
+    send(&r, "cal mass 2.153kg");    CHECK(r.cli.zero_done);                      /* não apaga o zero */
+    CHECK(out_has("envie 'cal span'"));
+    send(&r, "cal span");            CHECK(out_has("capturando"));
+    feed(&r, (int)CAL_CAPTURE_SAMPLES, 1000 + 2153 * 430, 3);
+    CHECK(out_has("calibrado"));
+    CHECK_NEAR(r.lc.counts_per_kgf, 430000.0, 5.0);
+    CHECK_EQ(r.lc.cal.cal_mass_g, 2153);
 }
 
 static void test_full_calibration_and_save(void)
@@ -339,5 +357,6 @@ int main(void)
     RUN(test_flash_failure_reported);
     RUN(test_apply_stored_data_is_revalidated);
     RUN(test_counter_dates_and_exec);
+    RUN(test_zero_before_mass);
     MU_DONE();
 }

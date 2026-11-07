@@ -100,6 +100,7 @@ typedef struct {
     bool        has_force;
     float       force_n;
     float       tare_n;        /* força que a tara atual desconta (0 = sem tara) */
+    uint32_t    tx_dropped;    /* linhas descartadas porque o PC não lia a USB (desde o boot) */
     bool        link;
     bool        has_test_ms;
     uint32_t    test_ms;       /* tempo de ensaio (ENSAIO) */

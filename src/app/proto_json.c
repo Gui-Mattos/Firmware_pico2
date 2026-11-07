@@ -435,11 +435,11 @@ int proto_fmt_status(char *b, size_t n, const proto_status_t *s)
         b, n,
         "{\"t\":\"st\",\"ms\":%" PRIu32 ",\"state\":%u,\"phase\":\"%s\",\"mv\":%s,\"ref\":%s,\"gap\":%s,\"gap_set\":%" PRIu32
         ",\"grips\":%s,\"in\":{\"ref\":%s,\"lmin\":%s,\"lmax\":%s,\"estop\":%s},\"flt\":%" PRIu32
-        ",\"lc\":%u,\"cal\":%s,\"f\":%s,\"tare\":%s,\"link\":%s,\"t_test\":%s}",
+        ",\"lc\":%u,\"cal\":%s,\"f\":%s,\"tare\":%s,\"link\":%s,\"txdrop\":%" PRIu32 ",\"t_test\":%s}",
         s->ms, (unsigned)s->state, s->phase != NULL ? s->phase : "?", jbool(s->moving), jbool(s->referenced),
         fnum(gap, sizeof gap, s->referenced, s->gap_mm, 3), s->gap_set_mm, jbool(s->grips_closed), jbool(s->in_ref),
         jbool(s->in_lmin), jbool(s->in_lmax), jbool(s->in_estop), s->faults, (unsigned)s->lc_status, jbool(s->cal_ok),
-        fnum(f, sizeof f, s->has_force, s->force_n, 3), fnum(tr, sizeof tr, s->cal_ok, s->tare_n, 3), jbool(s->link), tt);
+        fnum(f, sizeof f, s->has_force, s->force_n, 3), fnum(tr, sizeof tr, s->cal_ok, s->tare_n, 3), jbool(s->link), s->tx_dropped, tt);
     return done(r, n);
 }
 

@@ -159,6 +159,7 @@ static void proto_send_status(uint32_t now_ms)
         .force_n = g_force_n,
         .tare_n = tare_offset_n(&g_lc),
         .link = proto_link_ok(&g_proto, now_ms),
+        .tx_dropped = hal_log_tx_dropped(),
         .has_test_ms = (g_sup.state == ST_TEST),
         .test_ms = now_ms - g_test_start_ms,
     };

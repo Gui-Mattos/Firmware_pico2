@@ -1,0 +1,7 @@
+T-01 zero e ruído · 07/11/2026 14:31 · v0.5.1-1-g4e6318a-dirty
+amostras: 6963 em 600 s (11.6 SPS)
+média: -0.0607 N (-6.2 gf)
+desvio padrão (ruído): 0.0468 N (4.77 gf) = 0.0132 % do FE
+pico a pico: 0.1820 N; bruto: desvio 707.2 contagens, p-p 3239 contagens
+deriva (último minuto - primeiro minuto): -0.1187 N = -0.0336 % do FE
+tendência linear: -0.01514 N/min
